@@ -87,7 +87,7 @@ Connection strings live in `TravelAgency.WPF/App.config` and `TravelAgency.Api/a
 | `RAPIDAPI_KEY` | GeoDB city/country lookup | for package creation |
 | `SERPAPI_API_KEY` | Hotel search and images | for package creation |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_PHONE` | SMS password reset | optional |
-| `SMTP_USER`, `SMTP_PASS` | E-mail password reset | optional |
+| `SMTP_USER`, `SMTP_PASS` (optionally `SMTP_FROM`) | E-mail password reset (for Gmail, `SMTP_PASS` is an [App Password](https://myaccount.google.com/apppasswords)) | optional |
 
 ### Run
 ```bash

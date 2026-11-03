@@ -37,19 +37,21 @@ builder.Services.AddSingleton<DestinationImagesService>();
 
 builder.Services.AddSingleton<DestinationHotelsService>();
 
+// appsettings.json ships empty placeholders, so an empty value must also fall back to the environment variable.
+static string? Setting(string? configured, string envVar) =>
+    string.IsNullOrWhiteSpace(configured) ? Environment.GetEnvironmentVariable(envVar) : configured;
+
 var smtp = builder.Configuration.GetSection("Smtp");
 builder.Services.AddSingleton<IEmailSender>(_ =>
 {
     var port = int.TryParse(smtp["Port"], out var p) ? p : 587;
     var ssl = !string.Equals(smtp["Ssl"], "false", StringComparison.OrdinalIgnoreCase);
-    var user = smtp["User"] ?? Environment.GetEnvironmentVariable("SMTP_USER");
-    var pass = smtp["Pass"] ?? Environment.GetEnvironmentVariable("SMTP_PASS");
 
     return new SmtpEmailSender(
         smtp["Host"] ?? "",
-        smtp["From"],
-        user,
-        pass,
+        Setting(smtp["From"], "SMTP_FROM"),
+        Setting(smtp["User"], "SMTP_USER"),
+        Setting(smtp["Pass"], "SMTP_PASS"),
         port,
         ssl);
 });
@@ -57,9 +59,9 @@ builder.Services.AddSingleton<IEmailSender>(_ =>
 var twilio = builder.Configuration.GetSection("Twilio");
 builder.Services.AddSingleton<ISmsSender>(_ =>
 {
-    var sid = twilio["AccountSid"] ?? Environment.GetEnvironmentVariable("TWILIO_ACCOUNT_SID");
-    var token = twilio["AuthToken"] ?? Environment.GetEnvironmentVariable("TWILIO_AUTH_TOKEN");
-    var from = twilio["FromPhoneNumber"] ?? Environment.GetEnvironmentVariable("TWILIO_FROM_PHONE");
+    var sid = Setting(twilio["AccountSid"], "TWILIO_ACCOUNT_SID");
+    var token = Setting(twilio["AuthToken"], "TWILIO_AUTH_TOKEN");
+    var from = Setting(twilio["FromPhoneNumber"], "TWILIO_FROM_PHONE");
     return new TwilioSmsSender(sid, token, from);
 });
 
