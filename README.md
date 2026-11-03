@@ -74,7 +74,8 @@ TravelAgency.Tests   xUnit tests for the domain logic and security-sensitive cod
 ## Getting started
 
 ### Prerequisites
-- .NET 8 SDK (Windows, for WPF)
+- Windows with the .NET 8 SDK, or a newer SDK plus the **.NET 8 Desktop Runtime** and **ASP.NET Core 8 Runtime**
+  (`winget install Microsoft.DotNet.DesktopRuntime.8 Microsoft.DotNet.AspNetCore.8`)
 - A PostgreSQL database (the project uses Supabase, but any PostgreSQL instance works)
 
 ### Configuration
