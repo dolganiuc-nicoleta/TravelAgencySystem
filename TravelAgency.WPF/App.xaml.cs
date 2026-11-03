@@ -219,9 +219,11 @@ namespace TravelAgency.WPF
         {
             try
             {
+                // Cancel (rather than abandon) the attempt on timeout so no faulted task is left unobserved.
                 using var client = new TcpClient();
-                var connectTask = client.ConnectAsync("localhost", port);
-                return connectTask.Wait(TimeSpan.FromMilliseconds(500)) && client.Connected;
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                client.ConnectAsync("localhost", port, cts.Token).AsTask().GetAwaiter().GetResult();
+                return client.Connected;
             }
             catch
             {
