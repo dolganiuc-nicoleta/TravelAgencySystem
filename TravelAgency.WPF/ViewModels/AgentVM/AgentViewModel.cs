@@ -221,7 +221,16 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
         public ICommand RejectBookingCommand => _rejectBookingCommand;
         public ICommand RefreshPendingBookingsCommand { get; set; }
         public ICommand LogoutCommand { get; }
-        public ICommand OpenAssistantCommand { get; } = new RelayCommand(() => AssistantWindow.ShowSingle(isAgent: true));
+        public ICommand OpenAssistantCommand => _openAssistantCommand ??= new RelayCommand(
+            () => AssistantWindow.ShowSingle(isAgent: true, onBookingsChanged: RefreshAfterAssistantChange));
+        private ICommand? _openAssistantCommand;
+
+        // The assistant changed a booking through the API: reload what this screen shows.
+        private void RefreshAfterAssistantChange()
+        {
+            LoadBookings();
+            LoadPendingRequests();
+        }
 
         public ICommand ShowReportsCommand { get; }
         public ICommand ShowPackagesCommand { get; }

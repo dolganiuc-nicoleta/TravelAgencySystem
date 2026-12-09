@@ -32,6 +32,9 @@ namespace TravelAgency.WPF.ViewModels
         }
 
         public bool IsAgent { get; }
+
+        /// <summary>Called after the user confirms a change, so the main window can reload its booking lists.</summary>
+        public Action? BookingsChanged { get; set; }
         public string Title => IsAgent ? "AI Assistant — agent" : "AI Travel Assistant";
         public ObservableCollection<ChatLine> Messages { get; } = new();
         public IReadOnlyList<string> Suggestions { get; }
@@ -75,7 +78,10 @@ namespace TravelAgency.WPF.ViewModels
             {
                 var result = await _assistant.SendAsync(text);
                 Messages.Add(result.Success
-                    ? ChatLine.Assistant(string.IsNullOrWhiteSpace(result.Text) ? "(no answer)" : result.Text, DescribeTools(result.ToolsUsed))
+                    ? ChatLine.Assistant(
+                        string.IsNullOrWhiteSpace(result.Text) ? "(no answer)" : result.Text,
+                        DescribeTools(result.ToolsUsed),
+                        result.Actions.Select(a => new AssistantActionCard(_assistant, a, () => BookingsChanged?.Invoke())).ToList())
                     : ChatLine.Error(result.Text));
             }
             finally
@@ -86,6 +92,9 @@ namespace TravelAgency.WPF.ViewModels
 
         private async Task NewConversationAsync()
         {
+            // Unconfirmed actions leave with the conversation they belong to.
+            foreach (var card in Messages.SelectMany(m => m.Actions).Where(a => a.IsOpen).ToList())
+                await _assistant.DismissActionAsync(card.Id);
             await _assistant.StartNewConversationAsync();
             Messages.Clear();
             AddWelcome();
@@ -109,6 +118,8 @@ namespace TravelAgency.WPF.ViewModels
                 "get_my_bookings" => "checked your bookings",
                 "list_bookings" => "listed bookings",
                 "get_agency_overview" => "read the agency overview",
+                "propose_booking" or "propose_cancel_booking" or
+                "propose_approve_booking" or "propose_reject_booking" => "checked the booking rules",
                 _ => t
             });
             return "Based on agency data: " + string.Join(", ", labels);
@@ -129,9 +140,12 @@ namespace TravelAgency.WPF.ViewModels
         public bool IsUser { get; private init; }
         public bool IsError { get; private init; }
         public bool HasFootnote => Footnote.Length > 0;
+        public IReadOnlyList<AssistantActionCard> Actions { get; private init; } = Array.Empty<AssistantActionCard>();
+        public bool HasActions => Actions.Count > 0;
 
         public static ChatLine User(string text) => new() { Text = text, IsUser = true };
-        public static ChatLine Assistant(string text, string footnote) => new() { Text = text, Footnote = footnote };
+        public static ChatLine Assistant(string text, string footnote, IReadOnlyList<AssistantActionCard>? actions = null) =>
+            new() { Text = text, Footnote = footnote, Actions = actions ?? Array.Empty<AssistantActionCard>() };
         public static ChatLine Error(string text) => new() { Text = text, IsError = true };
     }
 }

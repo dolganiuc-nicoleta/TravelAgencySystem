@@ -71,7 +71,7 @@ namespace TravelAgency.WPF.Services
                 {
                     var reply = await response.Content.ReadFromJsonAsync<ChatReply>(Json, ct).ConfigureAwait(false);
                     _conversationId = reply?.ConversationId;
-                    return AssistantResult.Ok(reply?.Reply ?? "", reply?.ToolsUsed ?? []);
+                    return AssistantResult.Ok(reply?.Reply ?? "", reply?.ToolsUsed ?? [], reply?.Actions ?? []);
                 }
 
                 return AssistantResult.Fail(response.StatusCode switch
@@ -112,6 +112,53 @@ namespace TravelAgency.WPF.Services
             }
         }
 
+        /// <summary>Carries out an action the assistant prepared. This request is the user's confirmation.</summary>
+        public async Task<ActionOutcome> ConfirmActionAsync(string actionId)
+        {
+            if (_token == null)
+                return new ActionOutcome(false, "Your assistant session has ended. Sign out and sign in again.");
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"api/assistant/actions/{Uri.EscapeDataString(actionId)}/confirm");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                using var response = await _http.SendAsync(request).ConfigureAwait(false);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var body = await response.Content.ReadFromJsonAsync<ConfirmReply>(Json).ConfigureAwait(false);
+                    return new ActionOutcome(true, body?.Message ?? "Done.");
+                }
+                return new ActionOutcome(false, response.StatusCode switch
+                {
+                    HttpStatusCode.Unauthorized => "Your assistant session has expired. Sign out and sign in again.",
+                    HttpStatusCode.TooManyRequests => "Too many requests in a short time. Wait a minute and try again.",
+                    _ => await ReadErrorAsync(response, CancellationToken.None).ConfigureAwait(false)
+                });
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return new ActionOutcome(false, "Could not reach TravelAgency.Api. Nothing was changed.");
+            }
+        }
+
+        /// <summary>Throws away an action the user does not want; it can no longer be confirmed.</summary>
+        public async Task DismissActionAsync(string actionId)
+        {
+            if (_token == null)
+                return;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Delete, "api/assistant/actions/" + Uri.EscapeDataString(actionId));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                using var _ = await _http.SendAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // It expires on the server after a few minutes anyway.
+            }
+        }
+
         private async Task<bool> SignInAsync(string email, string password)
         {
             try
@@ -149,13 +196,21 @@ namespace TravelAgency.WPF.Services
         public void Dispose() => _http.Dispose();
 
         private sealed record TokenReply(string Token, string Role);
-        private sealed record ChatReply(string ConversationId, string Reply, List<string> ToolsUsed);
+        private sealed record ChatReply(string ConversationId, string Reply, List<string> ToolsUsed, List<ProposedAction>? Actions);
+        private sealed record ConfirmReply(string? Message);
         private sealed record ErrorReply(string? Error);
     }
 
-    public sealed record AssistantResult(bool Success, string Text, IReadOnlyList<string> ToolsUsed)
+    public sealed record AssistantResult(
+        bool Success, string Text, IReadOnlyList<string> ToolsUsed, IReadOnlyList<ProposedAction> Actions)
     {
-        public static AssistantResult Ok(string text, IReadOnlyList<string> tools) => new(true, text, tools);
-        public static AssistantResult Fail(string error) => new(false, error, Array.Empty<string>());
+        public static AssistantResult Ok(string text, IReadOnlyList<string> tools, IReadOnlyList<ProposedAction> actions) =>
+            new(true, text, tools, actions);
+        public static AssistantResult Fail(string error) => new(false, error, Array.Empty<string>(), Array.Empty<ProposedAction>());
     }
+
+    /// <summary>A change the assistant prepared; it only happens if the user confirms it.</summary>
+    public sealed record ProposedAction(string Id, string Summary, DateTimeOffset ExpiresAt);
+
+    public sealed record ActionOutcome(bool Success, string Message);
 }
