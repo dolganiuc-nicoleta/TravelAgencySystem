@@ -12,6 +12,11 @@ using System.Net;
 using Microsoft.Extensions.Caching.Memory;
 using TravelAgency.Api.Services;
 using TravelAgency.Core.Patterns.Adapters.SerpApi;
+using System.Threading.RateLimiting;
+using ModelContextProtocol.Protocol;
+using TravelAgency.Api.Assistant;
+using TravelAgency.Api.Auth;
+using TravelAgency.Api.Mcp;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -37,19 +42,21 @@ builder.Services.AddSingleton<DestinationImagesService>();
 
 builder.Services.AddSingleton<DestinationHotelsService>();
 
+// appsettings.json ships empty placeholders, so an empty value must also fall back to the environment variable.
+static string? Setting(string? configured, string envVar) =>
+    string.IsNullOrWhiteSpace(configured) ? Environment.GetEnvironmentVariable(envVar) : configured;
+
 var smtp = builder.Configuration.GetSection("Smtp");
 builder.Services.AddSingleton<IEmailSender>(_ =>
 {
     var port = int.TryParse(smtp["Port"], out var p) ? p : 587;
     var ssl = !string.Equals(smtp["Ssl"], "false", StringComparison.OrdinalIgnoreCase);
-    var user = smtp["User"] ?? Environment.GetEnvironmentVariable("SMTP_USER");
-    var pass = smtp["Pass"] ?? Environment.GetEnvironmentVariable("SMTP_PASS");
 
     return new SmtpEmailSender(
         smtp["Host"] ?? "",
-        smtp["From"],
-        user,
-        pass,
+        Setting(smtp["From"], "SMTP_FROM"),
+        Setting(smtp["User"], "SMTP_USER"),
+        Setting(smtp["Pass"], "SMTP_PASS"),
         port,
         ssl);
 });
@@ -57,9 +64,9 @@ builder.Services.AddSingleton<IEmailSender>(_ =>
 var twilio = builder.Configuration.GetSection("Twilio");
 builder.Services.AddSingleton<ISmsSender>(_ =>
 {
-    var sid = twilio["AccountSid"] ?? Environment.GetEnvironmentVariable("TWILIO_ACCOUNT_SID");
-    var token = twilio["AuthToken"] ?? Environment.GetEnvironmentVariable("TWILIO_AUTH_TOKEN");
-    var from = twilio["FromPhoneNumber"] ?? Environment.GetEnvironmentVariable("TWILIO_FROM_PHONE");
+    var sid = Setting(twilio["AccountSid"], "TWILIO_ACCOUNT_SID");
+    var token = Setting(twilio["AuthToken"], "TWILIO_AUTH_TOKEN");
+    var from = Setting(twilio["FromPhoneNumber"], "TWILIO_FROM_PHONE");
     return new TwilioSmsSender(sid, token, from);
 });
 
@@ -72,7 +79,86 @@ builder.Services.AddScoped<IPasswordResetFlow>(sp =>
         sp.GetRequiredService<ISmsSender>(),
         publicBaseUrl));
 
+// Signed-in features: bearer-token auth, the MCP server and the AI assistant that uses it.
+using (var startupLogs = LoggerFactory.Create(b => b.AddConsole()))
+    builder.Services.AddTravelAgencyAuth(builder.Configuration, startupLogs.CreateLogger("Auth"));
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Token requests check passwords, so throttle them per client address.
+    options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    // Each assistant message costs model tokens; cap it per signed-in user.
+    options.AddPolicy("assistant", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.User.Identity?.IsAuthenticated == true ? "user:" + http.User.GetUserId() : "ip:" + http.Connection.RemoteIpAddress,
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+});
+
+builder.Services.AddHttpContextAccessor();
+builder.Services
+    .AddMcpServer(options => options.ServerInfo = new Implementation { Name = "travel-agency", Version = "1.0.0" })
+    .WithHttpTransport(options => options.Stateless = true)
+    .AddAuthorizationFilters()
+    .WithTools<TravelAgencyTools>();
+
+builder.Services.AddSingleton<AssistantService>();
+
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapPost("/api/auth/token", ApiAuth.IssueTokenAsync).RequireRateLimiting("auth");
+
+// MCP endpoint: the in-app assistant uses it, and so can any MCP client given a user's token.
+app.MapMcp("/mcp").RequireAuthorization();
+
+var assistantApi = app.MapGroup("/api/assistant")
+    .RequireAuthorization(policy => policy.RequireRole("Client", "Agent"))
+    .RequireRateLimiting("assistant");
+
+assistantApi.MapGet("/status", (AssistantService assistant) => Results.Ok(new { configured = assistant.IsConfigured }));
+
+assistantApi.MapPost("/chat", async (AssistantChatRequest body, HttpContext http, AssistantService assistant, CancellationToken ct) =>
+{
+    var message = (body.Message ?? "").Trim();
+    if (message.Length == 0)
+        return Results.BadRequest(new { error = "Message is empty." });
+    if (message.Length > AssistantService.MaxMessageLength)
+        return Results.BadRequest(new { error = $"Message is too long (max {AssistantService.MaxMessageLength} characters)." });
+
+    var bearer = http.Request.Headers.Authorization.ToString();
+    var token = bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? bearer["Bearer ".Length..].Trim() : "";
+
+    try
+    {
+        var reply = await assistant.ChatAsync(http.User, token, body.ConversationId, message, ct);
+        return Results.Ok(reply);
+    }
+    catch (AssistantInputException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+    catch (AssistantUnavailableException ex)
+    {
+        return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Anthropic.Exceptions.AnthropicApiException ex)
+    {
+        app.Logger.LogError(ex, "Claude API call failed");
+        return Results.Json(new { error = "The AI service is unavailable right now. Please try again in a moment." },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
+});
+
+assistantApi.MapDelete("/conversations/{id}", (string id, HttpContext http, AssistantService assistant) =>
+{
+    assistant.EndConversation(http.User, id);
+    return Results.NoContent();
+});
 
 app.MapPost("/api/password-reset/request", RequestPasswordResetAsync);
 app.MapPost("/api/password-reset/confirm", ConfirmPasswordResetAsync);
@@ -481,3 +567,8 @@ static string BuildConnectionString(IConfiguration configuration)
 
     return baseConn;
 }
+
+sealed record AssistantChatRequest(string? ConversationId, string? Message);
+
+// Lets the integration tests host the API in memory (WebApplicationFactory<Program>).
+public partial class Program;

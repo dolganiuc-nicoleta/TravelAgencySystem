@@ -219,9 +219,11 @@ namespace TravelAgency.WPF
         {
             try
             {
+                // Cancel (rather than abandon) the attempt on timeout so no faulted task is left unobserved.
                 using var client = new TcpClient();
-                var connectTask = client.ConnectAsync("localhost", port);
-                return connectTask.Wait(TimeSpan.FromMilliseconds(500)) && client.Connected;
+                using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                client.ConnectAsync("localhost", port, cts.Token).AsTask().GetAwaiter().GetResult();
+                return client.Connected;
             }
             catch
             {
@@ -283,6 +285,9 @@ namespace TravelAgency.WPF
             services.AddTransient<TripPackageBuilder>();
             services.AddTransient<TripDirector>();
             services.AddTransient<TripCreationService>();
+
+            // AI assistant (calls the API, which runs Claude over the agency's MCP tools). One per app session.
+            services.AddSingleton<AssistantApiClient>();
 
             // Password reset flow used by WPF (calls API). Kept as factory to preserve current behavior.
             services.AddTransient<IPasswordResetFlow>(_ => PasswordResetFlowFactory.Create());
@@ -369,6 +374,10 @@ namespace TravelAgency.WPF
 
         private static void OnLogoutRequested(LogoutRequestedMessage msg)
         {
+            // The next user must not see or continue this user's assistant conversation.
+            TravelAgency.WPF.Views.Common.AssistantWindow.Reset();
+            Services.GetRequiredService<AssistantApiClient>().SignOut();
+
             var startWindow = ActivatorUtilities.CreateInstance<StartWindow>(Services, Mediator);
             Current.MainWindow = startWindow;
             startWindow.Show();

@@ -951,6 +951,12 @@
                             Tag="Reports"
                             Command="{Binding ShowReportsCommand}"/>
 
+                    <Button Content="✨ AI Assistant"
+                            Style="{StaticResource SidebarButtonStyle}"
+                            Tag="Assistant"
+                            ToolTip="Ask the AI assistant about bookings and packages"
+                            Command="{Binding OpenAssistantCommand}"/>
+
                     <Border Height="1" Background="#E2E8F0" Margin="8,16,8,12"/>
 
                     <Button Content="Sign out"

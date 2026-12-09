@@ -37,11 +37,12 @@ namespace TravelAgency.Core.Data.Repositories
         public User? GetByEmail(string email)
         {
             using var db = TravelAgencyDbContextFactory.Create();
-            var normalized = (email ?? "").Trim();
+            var normalized = (email ?? "").Trim().ToLowerInvariant();
 
+            // E-mail addresses are case-insensitive in practice.
             var entity = db.Users
                 .AsNoTracking()
-                .FirstOrDefault(x => x.Email != null && x.Email == normalized);
+                .FirstOrDefault(x => x.Email != null && x.Email.ToLower() == normalized);
 
             return entity == null ? null : UserMapper.FromEntity(entity);
         }

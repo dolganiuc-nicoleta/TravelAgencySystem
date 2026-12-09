@@ -44,12 +44,24 @@ namespace TravelAgency.Core.Services
                 return;
             }
 
+            var changed = false;
+
             // Accounts seeded by earlier versions had no e-mail and therefore could not log in.
             if (string.IsNullOrWhiteSpace(existing.Email) && _userRepository.GetByEmail(email) == null)
             {
                 existing.Email = email;
-                _userRepository.Update(existing);
+                changed = true;
             }
+
+            // Demo credentials are documented, so keep them working even if the password was changed.
+            if (!PasswordHasher.Verify(password, existing.PasswordHash))
+            {
+                existing.PasswordHash = PasswordHasher.Hash(password);
+                changed = true;
+            }
+
+            if (changed)
+                _userRepository.Update(existing);
         }
     }
 }

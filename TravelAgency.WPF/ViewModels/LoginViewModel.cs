@@ -12,6 +12,7 @@ using TravelAgency.Core.Validators;
 using TravelAgency.WPF.Messaging;
 using TravelAgency.WPF.Messaging.Messages;
 using TravelAgency.WPF.Commands;
+using TravelAgency.WPF.Services;
 using TravelAgency.WPF.Services.Navigation;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,6 +26,7 @@ namespace TravelAgency.WPF.ViewModels
         private readonly Window _loginWindow;
         private readonly IMediator _mediator;
         private readonly INavigationService _navigation;
+        private readonly AssistantApiClient _assistant;
         public ICommand OpenRegisterCommand { get; }
         public ICommand OpenForgotPasswordCommand { get; }
 
@@ -57,8 +59,10 @@ namespace TravelAgency.WPF.ViewModels
             IMediator mediator,
             IUserRepository userRepository,
             AuthenticationService authenticationService,
-            INavigationService navigation)
+            INavigationService navigation,
+            AssistantApiClient assistant)
         {
+            _assistant = assistant ?? throw new System.ArgumentNullException(nameof(assistant));
             _loginWindow = loginWindow;
             _mediator = mediator;
             _navigation = navigation ?? throw new System.ArgumentNullException(nameof(navigation));
@@ -112,6 +116,10 @@ namespace TravelAgency.WPF.ViewModels
                 }
 
                 SessionManager.Instance.CurrentSession.StartSession(user);
+
+                // Get an API token for the AI assistant in the background; login does not wait for the API.
+                if (user is Client or Agent)
+                    _assistant.BeginSignIn(request.Email, request.Password);
 
                 _mediator.Publish(new UserLoggedInMessage(user, _loginWindow));
             }

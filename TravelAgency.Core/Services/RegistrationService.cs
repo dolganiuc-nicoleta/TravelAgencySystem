@@ -24,6 +24,10 @@ namespace TravelAgency.Core.Services
             if (UsernameExists(request.Username))
                 throw new InvalidOperationException("Username already exists.");
 
+            // Login is by e-mail, so it must identify exactly one account.
+            if (_userRepository.GetByEmail(request.Email) != null)
+                throw new InvalidOperationException("An account with this email already exists.");
+
             var client = new Client
             {
                 Username = request.Username.Trim(),

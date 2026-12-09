@@ -684,6 +684,17 @@
                         </StackPanel>
                     </Button>
 
+                    <Button Height="44"
+                            Margin="0,0,0,12"
+                            Style="{StaticResource ClientGhostNavButton}"
+                            BorderBrush="#33CBD5E1"
+                            ToolTip="Ask the AI assistant to find a trip or check your bookings"
+                            Command="{Binding OpenAssistantCommand}">
+                        <TextBlock Text="✨ AI Assistant"
+                                   VerticalAlignment="Center"
+                                   Foreground="#0F172A"/>
+                    </Button>
+
                     <Button Style="{StaticResource ClientFavoritesNavButton}"
                             Command="{Binding ShowFavoritesCommand}">
                         <StackPanel Orientation="Horizontal">
