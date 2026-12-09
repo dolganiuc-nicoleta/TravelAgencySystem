@@ -16,6 +16,7 @@ using System.Threading.RateLimiting;
 using ModelContextProtocol.Protocol;
 using TravelAgency.Api.Assistant;
 using TravelAgency.Api.Auth;
+using TravelAgency.Api.Bookings;
 using TravelAgency.Api.Mcp;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -104,6 +105,7 @@ builder.Services
     .WithTools<TravelAgencyTools>();
 
 builder.Services.AddSingleton<AssistantService>();
+builder.Services.AddSingleton<BookingActions>();
 
 var app = builder.Build();
 
