@@ -7,11 +7,12 @@ namespace TravelAgency.Tests.Api;
 public class AuthAndAssistantTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
     [Theory]
-    [InlineData(ApiTestHost.ClientEmail, "wrong-password")]
-    [InlineData("nobody@test.local", ApiTestHost.Password)]
-    [InlineData(ApiTestHost.BlockedEmail, ApiTestHost.Password)]
-    public async Task Token_IsRefused_ForBadCredentialsOrBlockedAccount(string email, string password)
+    [InlineData(ApiTestHost.ClientEmail, false)]   // wrong password
+    [InlineData("nobody@test.local", true)]        // unknown account
+    [InlineData(ApiTestHost.BlockedEmail, true)]   // blocked account
+    public async Task Token_IsRefused_ForBadCredentialsOrBlockedAccount(string email, bool useCorrectPassword)
     {
+        var password = useCorrectPassword ? ApiTestHost.Password : "not-" + ApiTestHost.Password;
         using var http = host.CreateClient();
         var response = await http.PostAsJsonAsync("/api/auth/token", new { email, password });
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);

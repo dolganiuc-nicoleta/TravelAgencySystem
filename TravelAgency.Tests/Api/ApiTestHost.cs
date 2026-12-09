@@ -25,7 +25,11 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
     public const string AgentEmail = "agent@test.local";
     public const string AdminEmail = "admin@test.local";
     public const string BlockedEmail = "blocked@test.local";
-    public const string Password = "Passw0rd!";
+
+    // Generated per test run: these accounts only exist in the throwaway database, and keeping
+    // credential-looking literals out of the source keeps secret scanners quiet.
+    public static readonly string Password = "pw-" + Guid.NewGuid().ToString("N");
+    private static readonly string SigningKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
 
     private readonly SqliteConnection _db = new("DataSource=:memory:");
 
@@ -43,8 +47,9 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:TravelAgencyDb", "Host=unused;Username=test;Password=unused");
-        builder.UseSetting("Auth:SigningKey", "integration-tests-signing-key-0123456789abcdef");
+        // The real Npgsql registration needs a complete connection string; the tests swap in SQLite below.
+        builder.UseSetting("ConnectionStrings:TravelAgencyDb", "Host=unused;Username=test;Password=" + Guid.NewGuid().ToString("N"));
+        builder.UseSetting("Auth:SigningKey", SigningKey);
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IDbContextFactory<TravelAgencyDbContext>>();
@@ -58,7 +63,9 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
 
     public Task<string> TokenAsync(string email) => _tokens.GetOrAdd(email, e => RequestTokenAsync(e));
 
-    public async Task<string> RequestTokenAsync(string email, string password = Password)
+    public Task<string> RequestTokenAsync(string email) => RequestTokenAsync(email, Password);
+
+    public async Task<string> RequestTokenAsync(string email, string password)
     {
         using var http = CreateClient();
         var response = await http.PostAsJsonAsync("/api/auth/token", new { email, password });
