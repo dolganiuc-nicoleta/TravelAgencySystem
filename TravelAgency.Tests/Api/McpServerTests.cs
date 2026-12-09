@@ -107,6 +107,22 @@ public class McpServerTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(["client", "other"], clients);
     }
 
+    [Fact]
+    public async Task Agent_Overview_GroupsAndCountsLowSeatPackages()
+    {
+        await using var mcp = await host.McpAsync(await host.TokenAsync(ApiTestHost.AgentEmail));
+        using var doc = JsonDocument.Parse(await CallAsync(mcp, "get_agency_overview"));
+        var root = doc.RootElement;
+
+        var low = root.GetProperty("almostSoldOut");
+        Assert.Equal(1, low.GetProperty("count").GetInt32());
+        var group = low.GetProperty("bySeatsLeft")[0];
+        Assert.Equal(3, group.GetProperty("seatsLeft").GetInt32()); // package 1: 5 seats, 2 pending
+        Assert.Equal(1, group.GetProperty("count").GetInt32());
+
+        Assert.Equal(1, root.GetProperty("drafts").GetProperty("count").GetInt32());
+    }
+
     private static async Task<string> CallAsync(McpClient mcp, string tool, Dictionary<string, object?>? args = null)
     {
         var result = await mcp.CallToolAsync(tool, args ?? new());

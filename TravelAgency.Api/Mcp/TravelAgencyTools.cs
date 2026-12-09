@@ -149,16 +149,28 @@ public sealed class TravelAgencyTools(
             .ToListAsync(ct);
         var packages = await db.TripPackages.AsNoTracking().ToListAsync(ct);
         var pending = await PendingCountsAsync(db, ct);
+        var drafts = packages.Where(IsDraft).Select(p => new { p.Id, p.Name }).ToList();
+
+        // Grouped and counted here so the model reports exact numbers instead of counting long lists itself.
+        var lowSeatGroups = packages
+            .Where(p => !IsDraft(p) && SeatsLeft(p, pending) <= 3)
+            .GroupBy(p => SeatsLeft(p, pending))
+            .OrderBy(g => g.Key)
+            .Select(g => new
+            {
+                seatsLeft = g.Key,
+                count = g.Count(),
+                packages = g.OrderBy(p => p.Id).Select(p => new { p.Id, p.Name })
+            })
+            .ToList();
 
         return Serialize(new
         {
             bookingsByStatus = byStatus.Select(s => new { s.status, s.count, totalEur = Math.Round(s.totalEur, 2) }),
             confirmedRevenueEur = Math.Round(byStatus.Where(s => s.status == "Confirmed").Sum(s => s.totalEur), 2),
             packageCount = packages.Count,
-            almostSoldOut = packages
-                .Where(p => !IsDraft(p) && SeatsLeft(p, pending) <= 3)
-                .Select(p => new { p.Id, p.Name, seatsLeft = SeatsLeft(p, pending) }),
-            drafts = packages.Where(IsDraft).Select(p => new { p.Id, p.Name })
+            almostSoldOut = new { count = lowSeatGroups.Sum(g => g.count), bySeatsLeft = lowSeatGroups },
+            drafts = new { count = drafts.Count, packages = drafts }
         });
     }
 
