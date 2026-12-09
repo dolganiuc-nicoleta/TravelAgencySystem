@@ -88,6 +88,20 @@ public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFa
         return new BookingActionResult(true, "Booking request submitted. An agent will review it.", entity.Id, summary);
     }
 
+    /// <summary>
+    /// Carries out a proposal the user confirmed. The rules are checked again here, because the
+    /// bookings may have changed since the proposal was made.
+    /// </summary>
+    public Task<BookingActionResult> ExecuteAsync(PendingAction action, CancellationToken ct = default) =>
+        (action.Kind, action.Role) switch
+        {
+            (PendingActionKind.SubmitBooking, "Client") => SubmitAsync(action.Username, action.TargetId, action.Extras, dryRun: false, ct),
+            (PendingActionKind.CancelBooking, "Client") => CancelAsync(action.Username, action.TargetId, dryRun: false, ct),
+            (PendingActionKind.ApproveBooking, "Agent") => ApproveAsync(action.TargetId, dryRun: false, ct),
+            (PendingActionKind.RejectBooking, "Agent") => RejectAsync(action.TargetId, dryRun: false, ct),
+            _ => Task.FromResult(BookingActionResult.Fail("This action is not allowed for your account."))
+        };
+
     /// <summary>A client withdraws one of their own requests while it is still pending.</summary>
     public async Task<BookingActionResult> CancelAsync(
         string clientUsername, int bookingId, bool dryRun, CancellationToken ct = default)

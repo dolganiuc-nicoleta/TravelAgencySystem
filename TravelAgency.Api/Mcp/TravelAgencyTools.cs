@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
 using TravelAgency.Api.Auth;
+using TravelAgency.Api.Bookings;
 using TravelAgency.Core.Data;
 using TravelAgency.Core.Data.Entities;
 
@@ -79,6 +80,7 @@ public sealed class TravelAgencyTools(
             description = p.ShortDescription,
             category = p.Category,
             includedExtras = SplitCsv(p.ExtraServices),
+            optionalExtras = BookingActions.Extras.Select(e => new { name = e.Name, priceEur = e.PriceEur }),
             pricing = new
             {
                 pricePerPersonEur = Math.Round(p.Price, 2),
