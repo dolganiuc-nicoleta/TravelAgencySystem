@@ -13,7 +13,9 @@ using Microsoft.Extensions.Caching.Memory;
 using TravelAgency.Api.Services;
 using TravelAgency.Core.Patterns.Adapters.SerpApi;
 using System.Threading.RateLimiting;
+using ModelContextProtocol.Protocol;
 using TravelAgency.Api.Auth;
+using TravelAgency.Api.Mcp;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -76,7 +78,7 @@ builder.Services.AddScoped<IPasswordResetFlow>(sp =>
         sp.GetRequiredService<ISmsSender>(),
         publicBaseUrl));
 
-// Signed-in features use bearer tokens issued by /api/auth/token.
+// Signed-in features: bearer-token auth and the MCP server that exposes agency data per role.
 using (var startupLogs = LoggerFactory.Create(b => b.AddConsole()))
     builder.Services.AddTravelAgencyAuth(builder.Configuration, startupLogs.CreateLogger("Auth"));
 
@@ -89,6 +91,13 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 
+builder.Services.AddHttpContextAccessor();
+builder.Services
+    .AddMcpServer(options => options.ServerInfo = new Implementation { Name = "travel-agency", Version = "1.0.0" })
+    .WithHttpTransport(options => options.Stateless = true)
+    .AddAuthorizationFilters()
+    .WithTools<TravelAgencyTools>();
+
 var app = builder.Build();
 
 app.UseAuthentication();
@@ -96,6 +105,9 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 app.MapPost("/api/auth/token", ApiAuth.IssueTokenAsync).RequireRateLimiting("auth");
+
+// MCP endpoint: any MCP client can use it with a signed-in user's token.
+app.MapMcp("/mcp").RequireAuthorization();
 
 app.MapPost("/api/password-reset/request", RequestPasswordResetAsync);
 app.MapPost("/api/password-reset/confirm", ConfirmPasswordResetAsync);

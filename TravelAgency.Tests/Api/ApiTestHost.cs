@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ModelContextProtocol.Client;
 using TravelAgency.Core.Data;
 using TravelAgency.Core.Data.Entities;
 using TravelAgency.Core.Services;
@@ -71,6 +72,17 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
         var http = CreateClient();
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return http;
+    }
+
+    /// <summary>A real MCP client talking to the in-memory server as the user the token belongs to.</summary>
+    public async Task<McpClient> McpAsync(string token)
+    {
+        var http = CreateClient(token);
+        var transport = new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(http.BaseAddress!, "/mcp") },
+            http,
+            ownsHttpClient: true);
+        return await McpClient.CreateAsync(transport);
     }
 
     private static void Seed(TravelAgencyDbContext db)
