@@ -221,6 +221,7 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
         public ICommand RejectBookingCommand => _rejectBookingCommand;
         public ICommand RefreshPendingBookingsCommand { get; set; }
         public ICommand LogoutCommand { get; }
+        public ICommand OpenAssistantCommand { get; } = new RelayCommand(() => AssistantWindow.ShowSingle(isAgent: true));
 
         public ICommand ShowReportsCommand { get; }
         public ICommand ShowPackagesCommand { get; }
