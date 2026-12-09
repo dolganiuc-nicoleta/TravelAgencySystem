@@ -12,6 +12,8 @@ using System.Net;
 using Microsoft.Extensions.Caching.Memory;
 using TravelAgency.Api.Services;
 using TravelAgency.Core.Patterns.Adapters.SerpApi;
+using System.Threading.RateLimiting;
+using TravelAgency.Api.Auth;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,7 +76,26 @@ builder.Services.AddScoped<IPasswordResetFlow>(sp =>
         sp.GetRequiredService<ISmsSender>(),
         publicBaseUrl));
 
+// Signed-in features use bearer tokens issued by /api/auth/token.
+using (var startupLogs = LoggerFactory.Create(b => b.AddConsole()))
+    builder.Services.AddTravelAgencyAuth(builder.Configuration, startupLogs.CreateLogger("Auth"));
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Token requests check passwords, so throttle them per client address.
+    options.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+});
+
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapPost("/api/auth/token", ApiAuth.IssueTokenAsync).RequireRateLimiting("auth");
 
 app.MapPost("/api/password-reset/request", RequestPasswordResetAsync);
 app.MapPost("/api/password-reset/confirm", ConfirmPasswordResetAsync);
@@ -483,3 +504,6 @@ static string BuildConnectionString(IConfiguration configuration)
 
     return baseConn;
 }
+
+// Lets the integration tests host the API in memory (WebApplicationFactory<Program>).
+public partial class Program;
