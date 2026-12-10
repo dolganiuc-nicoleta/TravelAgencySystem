@@ -112,6 +112,56 @@ namespace TravelAgency.WPF.Services
             }
         }
 
+        /// <summary>Opens a Stripe Checkout for a confirmed booking; returns the payment page URL.</summary>
+        public async Task<PaymentStart> StartPaymentAsync(int bookingId)
+        {
+            if (_signIn == null || !await _signIn.ConfigureAwait(false) || _token == null)
+                return new PaymentStart(false, null,
+                    "Online payment needs TravelAgency.Api. Make sure it is running, then sign out and sign in again.");
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"api/payments/bookings/{bookingId}/checkout");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                using var response = await _http.SendAsync(request).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    var body = await response.Content.ReadFromJsonAsync<CheckoutReply>(Json).ConfigureAwait(false);
+                    return body?.CheckoutUrl is { Length: > 0 } url
+                        ? new PaymentStart(true, url, "")
+                        : new PaymentStart(false, null, "The payment page could not be opened.");
+                }
+                return new PaymentStart(false, null, response.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Your session has expired. Sign out and sign in again."
+                    : await ReadErrorAsync(response, CancellationToken.None).ConfigureAwait(false));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return new PaymentStart(false, null, "Could not reach TravelAgency.Api. Nothing was charged.");
+            }
+        }
+
+        /// <summary>Asks the server (which asks Stripe) whether the booking is paid. Null when it cannot tell.</summary>
+        public async Task<string?> RefreshPaymentAsync(int bookingId, CancellationToken ct = default)
+        {
+            if (_token == null)
+                return null;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"api/payments/bookings/{bookingId}/refresh");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+                var body = await response.Content.ReadFromJsonAsync<RefreshReply>(Json, ct).ConfigureAwait(false);
+                return body?.PaymentStatus;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Carries out an action the assistant prepared. This request is the user's confirmation.</summary>
         public async Task<ActionOutcome> ConfirmActionAsync(string actionId)
         {
@@ -198,6 +248,8 @@ namespace TravelAgency.WPF.Services
         private sealed record TokenReply(string Token, string Role);
         private sealed record ChatReply(string ConversationId, string Reply, List<string> ToolsUsed, List<ProposedAction>? Actions);
         private sealed record ConfirmReply(string? Message);
+        private sealed record CheckoutReply(string? CheckoutUrl);
+        private sealed record RefreshReply(string? PaymentStatus);
         private sealed record ErrorReply(string? Error);
     }
 
@@ -213,4 +265,6 @@ namespace TravelAgency.WPF.Services
     public sealed record ProposedAction(string Id, string Summary, DateTimeOffset ExpiresAt);
 
     public sealed record ActionOutcome(bool Success, string Message);
+
+    public sealed record PaymentStart(bool Success, string? CheckoutUrl, string Error);
 }

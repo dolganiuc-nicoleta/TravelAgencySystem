@@ -2,6 +2,9 @@ using FluentValidation;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel;
 using System.Linq;
 using System.Net.Http;
@@ -411,6 +414,60 @@ namespace TravelAgency.WPF.ViewModels.ClientVM
         public ICommand OpenAssistantCommand => _openAssistantCommand ??= new RelayCommand(
             () => AssistantWindow.ShowSingle(isAgent: false, onBookingsChanged: LoadMyBookings));
         private ICommand? _openAssistantCommand;
+
+        // ---- Online payment (Stripe Checkout, through TravelAgency.Api) ----
+
+        public ICommand PayBookingCommand => _payBookingCommand ??= new RelayCommand<Booking>(
+            booking => _ = PayForBookingAsync(booking),
+            booking => booking?.CanPay == true);
+        private ICommand? _payBookingCommand;
+        private readonly HashSet<int> _watchedPayments = new();
+
+        private async Task PayForBookingAsync(Booking? booking)
+        {
+            if (booking == null || !booking.CanPay)
+                return;
+
+            var api = App.Services.GetRequiredService<AssistantApiClient>();
+            var start = await api.StartPaymentAsync(booking.Id);
+            if (!start.Success)
+            {
+                MessageBox.Show(start.Error, "Payment", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            // Only ever hand an https page to the browser.
+            if (!Uri.TryCreate(start.CheckoutUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
+            {
+                MessageBox.Show("The payment page address looks wrong, so it was not opened.", "Payment",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+
+            // The payment happens in the browser; watch for it so the booking updates on its own.
+            if (!_watchedPayments.Add(booking.Id))
+                return;
+            try
+            {
+                var until = DateTime.UtcNow.AddMinutes(30);
+                while (DateTime.UtcNow < until)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(4));
+                    if (await api.RefreshPaymentAsync(booking.Id) != "Paid")
+                        continue;
+
+                    LoadMyBookings();
+                    MessageBox.Show($"Payment received for \"{booking.TripPackage?.Name}\". Thank you!",
+                        "Payment", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+            }
+            finally
+            {
+                _watchedPayments.Remove(booking.Id);
+            }
+        }
         public ICommand OpenAgencyMessagesCommand { get; }
 
         public ObservableCollection<string> PriceRangeOptions { get; } = new()

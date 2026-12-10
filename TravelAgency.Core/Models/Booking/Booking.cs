@@ -33,6 +33,7 @@ namespace TravelAgency.Core.Models.Booking
         public string PaymentStatus { get; set; } = "Unpaid";
         public DateTime? PaidAtUtc { get; set; }
         public bool IsPaid => PaymentStatus == "Paid";
+        public bool CanPay => StatusName == "Confirmed" && !IsPaid;
 
         public bool IsBeingRemoved { get; set; }
 

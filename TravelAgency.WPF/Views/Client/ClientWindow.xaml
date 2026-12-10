@@ -1178,6 +1178,17 @@
                                                                        FontSize="13"
                                                                        Foreground="#64748B"
                                                                        Text="{Binding BookingDate, StringFormat=Booked on {0:dd MMM yyyy · HH:mm}, Mode=OneWay}"/>
+                                                            <Border CornerRadius="20"
+                                                                    Padding="10,4"
+                                                                    Margin="12,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Background="#DCFCE7"
+                                                                    Visibility="{Binding IsPaid, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                                <TextBlock Text="✓ Paid"
+                                                                           FontSize="13"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="#15803D"/>
+                                                            </Border>
                                                         </StackPanel>
 
                                                         <Grid Margin="0,14,0,0">
@@ -1244,6 +1255,27 @@
                                                                 </ItemsPanelTemplate>
                                                             </ItemsControl.ItemsPanel>
                                                         </ItemsControl>
+
+                                                        <!-- Confirmed and not yet paid: pay on Stripe's secure page. -->
+                                                        <DockPanel Margin="0,6,0,0"
+                                                                   Visibility="{Binding CanPay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <Button DockPanel.Dock="Right"
+                                                                    Content="Pay now"
+                                                                    Command="{Binding DataContext.PayBookingCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Padding="18,8"
+                                                                    Background="#0F766E"
+                                                                    Foreground="White"
+                                                                    BorderThickness="0"
+                                                                    FontWeight="SemiBold"
+                                                                    Cursor="Hand"/>
+                                                            <TextBlock Text="Confirmed by the agency. Pay securely by card (Stripe)."
+                                                                       VerticalAlignment="Center"
+                                                                       FontSize="12.5"
+                                                                       Foreground="#64748B"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,0,12,0"/>
+                                                        </DockPanel>
                                                     </StackPanel>
                                                 </Grid>
                                             </Border>
