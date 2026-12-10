@@ -29,6 +29,11 @@ namespace TravelAgency.Core.Models.Booking
 
         public double TotalPrice { get; set; }
 
+        // Filled from the database; only the API changes it, after Stripe confirms a payment.
+        public string PaymentStatus { get; set; } = "Unpaid";
+        public DateTime? PaidAtUtc { get; set; }
+        public bool IsPaid => PaymentStatus == "Paid";
+
         public bool IsBeingRemoved { get; set; }
 
         public event PropertyChangedEventHandler? PropertyChanged;

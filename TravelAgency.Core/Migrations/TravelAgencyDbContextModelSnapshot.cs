@@ -82,6 +82,16 @@ namespace TravelAgency.Core.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Unpaid");
+
                     b.Property<string>("SelectedExtras")
                         .IsRequired()
                         .HasColumnType("text");
@@ -89,6 +99,10 @@ namespace TravelAgency.Core.Migrations
                     b.Property<string>("StatusName")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("StripeCheckoutSessionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<double>("TotalPrice")
                         .HasColumnType("double precision");
