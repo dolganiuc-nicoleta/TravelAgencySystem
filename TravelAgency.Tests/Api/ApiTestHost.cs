@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Client;
+using TravelAgency.Api.Payments;
 using TravelAgency.Core.Data;
 using TravelAgency.Core.Data.Entities;
 using TravelAgency.Core.Services;
@@ -33,6 +34,9 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
 
     private readonly SqliteConnection _db = new("DataSource=:memory:");
 
+    /// <summary>Stands in for Stripe; tests decide when a checkout is paid.</summary>
+    public FakePaymentGateway Payments { get; } = new();
+
     public ApiTestHost()
     {
         _db.Open();
@@ -55,6 +59,8 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
             services.RemoveAll<IDbContextFactory<TravelAgencyDbContext>>();
             services.RemoveAll<DbContextOptions<TravelAgencyDbContext>>();
             services.AddDbContextFactory<TravelAgencyDbContext>(o => o.UseSqlite(_db));
+            services.RemoveAll<IPaymentGateway>();
+            services.AddSingleton<IPaymentGateway>(Payments);
         });
     }
 

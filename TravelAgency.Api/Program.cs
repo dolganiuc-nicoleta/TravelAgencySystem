@@ -18,6 +18,7 @@ using TravelAgency.Api.Assistant;
 using TravelAgency.Api.Auth;
 using TravelAgency.Api.Bookings;
 using TravelAgency.Api.Mcp;
+using TravelAgency.Api.Payments;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -109,6 +110,8 @@ builder.Services.AddSingleton<AssistantService>();
 builder.Services.AddSingleton<BookingActions>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PendingActions>();
+builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
+builder.Services.AddSingleton<BookingPayments>();
 
 var app = builder.Build();
 
@@ -183,6 +186,8 @@ assistantApi.MapDelete("/actions/{id}", (string id, HttpContext http, PendingAct
     pending.Take(http.User, id);
     return Results.NoContent();
 });
+
+app.MapPaymentEndpoints();
 
 app.MapPost("/api/password-reset/request", RequestPasswordResetAsync);
 app.MapPost("/api/password-reset/confirm", ConfirmPasswordResetAsync);
