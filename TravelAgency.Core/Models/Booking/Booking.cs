@@ -33,7 +33,18 @@ namespace TravelAgency.Core.Models.Booking
         public string PaymentStatus { get; set; } = "Unpaid";
         public DateTime? PaidAtUtc { get; set; }
         public bool IsPaid => PaymentStatus == "Paid";
-        public bool CanPay => StatusName == "Confirmed" && !IsPaid;
+        public bool IsRefunded => PaymentStatus == "Refunded";
+        public bool CanPay => StatusName == "Confirmed" && PaymentStatus == "Unpaid";
+        public bool CanRefund => StatusName == "Confirmed" && IsPaid;
+
+        /// <summary>Short payment state for lists: "Paid", "Refunded", "Awaiting payment" or empty.</summary>
+        public string PaymentLabel => PaymentStatus switch
+        {
+            "Paid" => "Paid",
+            "Refunded" => "Refunded",
+            _ => StatusName == "Confirmed" ? "Awaiting payment" : ""
+        };
+        public bool HasPaymentLabel => PaymentLabel.Length > 0;
 
         public bool IsBeingRemoved { get; set; }
 

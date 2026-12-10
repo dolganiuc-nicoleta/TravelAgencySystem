@@ -100,6 +100,12 @@ namespace TravelAgency.Core.Services
             if (booking == null)
                 throw new ArgumentNullException(nameof(booking));
 
+            // Money must go back before a paid booking is cancelled, and only the API can refund (it holds the Stripe key).
+            var stored = booking.Id > 0 ? _bookingRepository.GetById(booking.Id) : null;
+            if (stored?.PaymentStatus == "Paid")
+                throw new InvalidOperationException(
+                    "This booking has been paid. An agent must cancel it with \"Cancel & refund\" so the client gets the money back.");
+
             var oldStatus = booking.StatusName;
 
             var tripPackageId = booking.TripPackage?.Id ?? 0;

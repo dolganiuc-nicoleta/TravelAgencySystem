@@ -70,6 +70,13 @@ namespace TravelAgency.Core.Data.Repositories
             return booking;
         }
 
+        public Booking? GetById(int id)
+        {
+            using var db = TravelAgencyDbContextFactory.Create();
+            var entity = db.Bookings.AsNoTracking().FirstOrDefault(x => x.Id == id);
+            return entity == null ? null : BookingMapper.FromEntity(entity);
+        }
+
         public void Update(Booking booking)
         {
             using var db = TravelAgencyDbContextFactory.Create();

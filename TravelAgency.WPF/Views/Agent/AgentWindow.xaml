@@ -462,6 +462,28 @@
                             </TextBlock>
                         </Border>
 
+                        <!-- Payment: Paid / Awaiting payment / Refunded -->
+                        <TextBlock Text="{Binding PaymentLabel}"
+                                   Visibility="{Binding HasPaymentLabel, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,6,0,0"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#B45309"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PaymentStatus}" Value="Paid">
+                                            <Setter Property="Foreground" Value="#15803D"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PaymentStatus}" Value="Refunded">
+                                            <Setter Property="Foreground" Value="#64748B"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
                         <TextBlock Margin="0,10,0,0"
                                    HorizontalAlignment="Right"
                                    FontSize="18"
@@ -3095,7 +3117,7 @@
 
                 <!-- Acțiuni -->
                 <StackPanel Grid.Row="3" Margin="0,14,0,0">
-                    <TextBlock Text="Select a &quot;Pending&quot; booking to approve or reject."
+                    <TextBlock Text="Select a &quot;Pending&quot; booking to approve or reject, or a paid booking to cancel it with a full refund."
                                FontSize="12"
                                Foreground="#64748B"
                                Margin="0,0,0,10"
@@ -3114,6 +3136,14 @@
                                 Height="38"
                                 FontSize="13"
                                 Command="{Binding RejectBookingCommand}"/>
+                        <Button Content="Cancel &amp; refund"
+                                Style="{StaticResource AgentDangerButton}"
+                                Width="200"
+                                Height="38"
+                                FontSize="13"
+                                Margin="12,0,0,0"
+                                ToolTip="Refunds the full amount to the client's card through Stripe, cancels the booking and frees the seat."
+                                Command="{Binding RefundBookingCommand}"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>

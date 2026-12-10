@@ -144,6 +144,36 @@ namespace TravelAgency.WPF.Services
             }
         }
 
+        /// <summary>Agent: cancels a paid booking and refunds the client through Stripe (done by the API).</summary>
+        public async Task<ActionOutcome> RefundBookingAsync(int bookingId)
+        {
+            var token = await GetTokenAsync().ConfigureAwait(false);
+            if (token == null)
+                return new ActionOutcome(false,
+                    "Refunds need TravelAgency.Api. Make sure it is running, then sign out and sign in again. Nothing was changed.");
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"api/payments/bookings/{bookingId}/refund");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                using var response = await _http.SendAsync(request).ConfigureAwait(false);
+                if (response.IsSuccessStatusCode)
+                {
+                    var body = await response.Content.ReadFromJsonAsync<ConfirmReply>(Json).ConfigureAwait(false);
+                    return new ActionOutcome(true, body?.Message ?? "Booking cancelled and refunded.");
+                }
+                return new ActionOutcome(false, response.StatusCode switch
+                {
+                    HttpStatusCode.Unauthorized => "Your session has expired. Sign out and sign in again.",
+                    HttpStatusCode.Forbidden => "Only agents can refund bookings.",
+                    _ => await ReadErrorAsync(response, CancellationToken.None).ConfigureAwait(false)
+                });
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return new ActionOutcome(false, "Could not reach TravelAgency.Api. Nothing was changed.");
+            }
+        }
+
         /// <summary>Opens a Stripe Checkout for a confirmed booking; returns the payment page URL.</summary>
         public async Task<PaymentStart> StartPaymentAsync(int bookingId)
         {

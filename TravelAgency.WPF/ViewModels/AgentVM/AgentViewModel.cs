@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using System.Collections.ObjectModel;
+using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -59,6 +60,8 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
 
         private readonly AsyncRelayCommand _approveBookingCommand;
         private readonly AsyncRelayCommand _rejectBookingCommand;
+        private readonly AsyncRelayCommand _refundBookingCommand;
+        private bool _refundInProgress;
         private readonly IUserRepository _userRepository;
         private readonly IBookingRepository _bookingRepository;
         private readonly IBookingApprovalHandler _bookingApprovalChain;
@@ -219,6 +222,7 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
 
         public ICommand ApproveBookingCommand => _approveBookingCommand;
         public ICommand RejectBookingCommand => _rejectBookingCommand;
+        public ICommand RefundBookingCommand => _refundBookingCommand;
         public ICommand RefreshPendingBookingsCommand { get; set; }
         public ICommand LogoutCommand { get; }
         public ICommand OpenAssistantCommand => _openAssistantCommand ??= new RelayCommand(
@@ -336,6 +340,7 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
 
             _approveBookingCommand = new AsyncRelayCommand(ApproveSelectedBookingAsync, () => CanApproveOrRejectBooking());
             _rejectBookingCommand = new AsyncRelayCommand(RejectSelectedBookingAsync, () => CanApproveOrRejectBooking());
+            _refundBookingCommand = new AsyncRelayCommand(RefundSelectedBookingAsync, () => SelectedBooking?.CanRefund == true && !_refundInProgress);
 
             RefreshPendingBookingsCommand = new RelayCommand(LoadPendingRequests);
 
@@ -1100,10 +1105,45 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
                     OnPropertyChanged(nameof(SelectedBooking));
                     _approveBookingCommand.RaiseCanExecuteChanged();
                     _rejectBookingCommand.RaiseCanExecuteChanged();
+                    _refundBookingCommand.RaiseCanExecuteChanged();
                 }
             }
         }
 
+
+        // Cancelling a paid booking goes through the API: the refund is made with Stripe on the server.
+        private async Task RefundSelectedBookingAsync()
+        {
+            var booking = SelectedBooking;
+            if (booking == null || !booking.CanRefund)
+                return;
+
+            var answer = MessageBox.Show(
+                $"Cancel booking #{booking.Id} for {booking.Client?.Username} (\"{booking.TripPackage?.Name}\") " +
+                $"and refund {booking.TotalPrice:N2} € to the client's card?\n\nThis cannot be undone.",
+                "Cancel & refund", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes)
+                return;
+
+            _refundInProgress = true;
+            _refundBookingCommand.RaiseCanExecuteChanged();
+            try
+            {
+                var outcome = await App.Services.GetRequiredService<AssistantApiClient>().RefundBookingAsync(booking.Id);
+                if (outcome.Success)
+                {
+                    LoadBookings();
+                    LoadPendingRequests();
+                }
+                MessageBox.Show(outcome.Message, "Cancel & refund", MessageBoxButton.OK,
+                    outcome.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            finally
+            {
+                _refundInProgress = false;
+                _refundBookingCommand.RaiseCanExecuteChanged();
+            }
+        }
         private bool CanApproveOrRejectBooking() =>
             SelectedBooking != null &&
             string.Equals(SelectedBooking.StatusName, "Pending", StringComparison.OrdinalIgnoreCase);
@@ -1435,6 +1475,7 @@ namespace TravelAgency.WPF.ViewModels.AgentVM
 
                     _approveBookingCommand.RaiseCanExecuteChanged();
                     _rejectBookingCommand.RaiseCanExecuteChanged();
+                    _refundBookingCommand.RaiseCanExecuteChanged();
                 }
             });
         }
