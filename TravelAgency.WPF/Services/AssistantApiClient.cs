@@ -112,6 +112,38 @@ namespace TravelAgency.WPF.Services
             }
         }
 
+        /// <summary>The API token once sign-in has finished; null if the API could not be reached.</summary>
+        public async Task<string?> GetTokenAsync()
+        {
+            var signIn = _signIn;
+            if (signIn == null || !await signIn.ConfigureAwait(false))
+                return null;
+            return _token;
+        }
+
+        public Uri BaseAddress => _http.BaseAddress!;
+
+        /// <summary>Tells the API about a booking change the desktop app wrote to the database, so others hear about it live.</summary>
+        public async Task AnnounceBookingChangeAsync(int bookingId, string oldStatus)
+        {
+            var token = await GetTokenAsync().ConfigureAwait(false);
+            if (token == null)
+                return;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"api/bookings/{bookingId}/announce")
+                {
+                    Content = JsonContent.Create(new { oldStatus }, options: Json)
+                };
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                using var _ = await _http.SendAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // Live updates are a convenience; the change itself is already saved.
+            }
+        }
+
         /// <summary>Opens a Stripe Checkout for a confirmed booking; returns the payment page URL.</summary>
         public async Task<PaymentStart> StartPaymentAsync(int bookingId)
         {

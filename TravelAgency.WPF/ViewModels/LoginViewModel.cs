@@ -27,6 +27,7 @@ namespace TravelAgency.WPF.ViewModels
         private readonly IMediator _mediator;
         private readonly INavigationService _navigation;
         private readonly AssistantApiClient _assistant;
+        private readonly LiveBookingUpdates _liveUpdates;
         public ICommand OpenRegisterCommand { get; }
         public ICommand OpenForgotPasswordCommand { get; }
 
@@ -60,9 +61,11 @@ namespace TravelAgency.WPF.ViewModels
             IUserRepository userRepository,
             AuthenticationService authenticationService,
             INavigationService navigation,
-            AssistantApiClient assistant)
+            AssistantApiClient assistant,
+            LiveBookingUpdates liveUpdates)
         {
             _assistant = assistant ?? throw new System.ArgumentNullException(nameof(assistant));
+            _liveUpdates = liveUpdates ?? throw new System.ArgumentNullException(nameof(liveUpdates));
             _loginWindow = loginWindow;
             _mediator = mediator;
             _navigation = navigation ?? throw new System.ArgumentNullException(nameof(navigation));
@@ -119,7 +122,10 @@ namespace TravelAgency.WPF.ViewModels
 
                 // Get an API token for the AI assistant in the background; login does not wait for the API.
                 if (user is Client or Agent)
+                {
                     _assistant.BeginSignIn(request.Email, request.Password);
+                    _liveUpdates.Start(); // live booking updates over the same API sign-in
+                }
 
                 _mediator.Publish(new UserLoggedInMessage(user, _loginWindow));
             }
