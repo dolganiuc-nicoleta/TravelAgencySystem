@@ -13,13 +13,13 @@ The project was also built as a practical showcase of **classic GoF design patte
 - Customize a trip with optional extras and submit booking requests
 - Track bookings, receive status notifications, keep a favorites list
 - Message the agency; manage profile and contact details
-- Ask the AI assistant for trip ideas ("a beach holiday in July under 800 EUR") or the status of their bookings
+- Ask the AI assistant for trip ideas ("a beach holiday in July under 800 EUR") or the status of their bookings, and book or cancel a pending request through it after confirming
 
 **Agent**
 - Dashboard with bookings, clients and activity overview
 - Create packages through a multi-step wizard or a quick-create form, with live destination lookup (GeoDB), hotel search (SerpApi) and destination imagery (Wikipedia/Wikimedia)
 - Approve or reject booking requests; generate PDF reports (QuestPDF)
-- Ask the AI assistant which requests are waiting, which packages are almost sold out, or for an agency overview
+- Ask the AI assistant which requests are waiting, which packages are almost sold out, or for an agency overview, and approve or reject requests through it after confirming
 
 **Admin**
 - User management: change roles, block/unblock accounts
@@ -74,6 +74,22 @@ WPF assistant window ──► POST /api/assistant/chat ──► Claude (Anthro
 - **Sign-in:** at login the desktop app exchanges the user's credentials for a short-lived JWT (`POST /api/auth/token`). Every request re-checks the account, so blocking a user or changing their role takes effect immediately. Token requests and assistant messages are rate-limited.
 - **Conversations** are kept server-side per user, so the desktop app cannot send a forged history; they expire after an hour of inactivity and are dropped on logout.
 - **The Anthropic API key stays on the server**; the model is `claude-opus-5-5`.
+
+### Actions with confirmation
+The assistant can also **prepare** booking changes, but it can never make one on its own:
+
+| Tool | Who | What it prepares |
+|---|:-:|---|
+| `propose_booking` | Client | a booking request for a package, with optional extras (priced by the Decorator classes) |
+| `propose_cancel_booking` | Client | withdrawing one of their own **pending** requests |
+| `propose_approve_booking` | Agent | approving a pending request, after the approval chain (client, package, status, seats, price) |
+| `propose_reject_booking` | Agent | rejecting a pending request |
+
+1. The tool checks the change against the same rules as the desktop app and changes nothing. It stores the proposal for 5 minutes, tied to the user and their role, and returns a confirmation id.
+2. The assistant window shows a card with the server's own summary (for example *Book "Santorini Sunset" with Insurance for 660.00 EUR*) and **Confirm** / **Cancel** buttons.
+3. Only **Confirm** carries it out (`POST /api/assistant/actions/{id}/confirm`, with the same account). The rules are checked again at that point, and each id works once. Typing "yes" in the chat confirms nothing.
+
+The status and seat changes are written in one transaction and only while the request is still pending, so confirming twice, or confirming a request that was already handled elsewhere, cannot take a second seat.
 
 ### Using the MCP server from other clients
 Any MCP client that supports streamable HTTP and custom headers can use the same tools as a signed-in user. For example, with [Claude Code](https://code.claude.com):

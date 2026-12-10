@@ -7,6 +7,7 @@ using Microsoft.Extensions.Caching.Memory;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using TravelAgency.Api.Auth;
+using TravelAgency.Api.Bookings;
 
 namespace TravelAgency.Api.Assistant;
 
@@ -26,11 +27,13 @@ public sealed class AssistantService
     private readonly AnthropicClient? _claude;
     private readonly Uri _mcpEndpoint;
     private readonly IMemoryCache _cache;
+    private readonly PendingActions _pendingActions;
     private readonly ILogger<AssistantService> _logger;
 
-    public AssistantService(IConfiguration config, IMemoryCache cache, ILogger<AssistantService> logger)
+    public AssistantService(IConfiguration config, IMemoryCache cache, PendingActions pendingActions, ILogger<AssistantService> logger)
     {
         _cache = cache;
+        _pendingActions = pendingActions;
         _logger = logger;
         _mcpEndpoint = new Uri(config["Assistant:McpEndpoint"] ?? "http://localhost:5280/mcp");
 
@@ -69,6 +72,7 @@ public sealed class AssistantService
             var tools = mcpTools.Select(ToClaudeTool).ToList();
             var system = SystemPrompt(user.GetRole(), user.GetUsername());
             var toolsUsed = new List<string>();
+            var proposed = new List<ProposedAction>();
 
             for (var round = 0; round < MaxToolRounds; round++)
             {
@@ -87,7 +91,7 @@ public sealed class AssistantService
 
                 var stop = response.StopReason?.Raw();
                 if (stop == "refusal")
-                    return new AssistantReply(conversation.Id, "Sorry, I can't help with that request.", toolsUsed);
+                    return new AssistantReply(conversation.Id, "Sorry, I can't help with that request.", toolsUsed, []);
 
                 // Echo the assistant turn unchanged (thinking blocks included) so the history stays valid.
                 messages.Add(new BetaAssistantMessageParam
@@ -109,7 +113,7 @@ public sealed class AssistantService
                         .Select(b => b.TryPickText(out var t) ? t.Text : null)
                         .Where(t => !string.IsNullOrWhiteSpace(t)));
                     Commit(conversation, messages);
-                    return new AssistantReply(conversation.Id, text.Trim(), toolsUsed);
+                    return new AssistantReply(conversation.Id, text.Trim(), toolsUsed, proposed);
                 }
 
                 // Run every requested tool and return all results in one user message.
@@ -118,6 +122,8 @@ public sealed class AssistantService
                 {
                     toolsUsed.Add(toolUse.Name);
                     var (content, isError) = await CallToolAsync(mcp, toolUse, ct);
+                    if (!isError && FindProposal(user, content) is { } action && proposed.All(a => a.Id != action.Id))
+                        proposed.Add(action);
                     results.Add(new BetaToolResultBlockParam { ToolUseID = toolUse.ID, Content = content, IsError = isError });
                 }
                 messages.Add(new BetaUserMessageParam { Content = results });
@@ -161,6 +167,28 @@ public sealed class AssistantService
         }
     }
 
+    /// <summary>
+    /// When a propose_* tool prepared an action, returns it for the app to show with a Confirm button.
+    /// The summary comes from the server's own record of the proposal, not from the model's text.
+    /// </summary>
+    private ProposedAction? FindProposal(ClaimsPrincipal user, string toolResult)
+    {
+        if (!toolResult.Contains("\"confirmationId\"", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(toolResult);
+            if (!doc.RootElement.TryGetProperty("confirmationId", out var id) || id.ValueKind != JsonValueKind.String)
+                return null;
+            var action = _pendingActions.Find(user, id.GetString()!);
+            return action == null ? null : new ProposedAction(action.Id, action.Summary, action.ExpiresAt);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Turns an MCP tool definition into a Claude tool definition (same name, description and JSON schema).</summary>
     private static BetaToolUnion ToClaudeTool(McpClientTool tool)
     {
@@ -190,18 +218,25 @@ public sealed class AssistantService
             "no markdown at all (no **bold**, no # headings, no tables); simple lines starting with \"- \" are fine. " +
             "When you report how many items there are, use the counts the tools return instead of counting yourself. " +
             "Only state facts about packages, prices, seats and bookings that come from your tools; never invent them. " +
-            "Prices are in EUR. If a tool returns an error or nothing matches, say so and suggest how to widen the search. ";
+            "Prices are in EUR. If a tool returns an error or nothing matches, say so and suggest how to widen the search. " +
+            "Changes to bookings work in two steps: a propose_* tool checks the change and prepares it, and the app then shows " +
+            "the user a card with Confirm and Cancel buttons. Nothing changes unless the user presses Confirm, so never say an " +
+            "action was done; say it is ready and ask them to confirm it on the card. Typing \"yes\" in the chat does not confirm it. " +
+            "Propose one action per request, only after the user clearly asked for it, and say exactly what it will do. " +
+            "If you need to know whether they confirmed, check with the read tools. ";
 
         return role == "Agent"
             ? common +
               "The user is a travel agent. Help them find bookings and packages quickly and spot what needs attention " +
-              "(pending requests, nearly sold-out packages, drafts). You can read data but not change it yet: to approve or " +
-              "reject a booking, tell the agent to use the Bookings screen."
+              "(pending requests, nearly sold-out packages, drafts). When the agent asks to approve or reject a pending request, " +
+              "use propose_approve_booking or propose_reject_booking with its booking id; if the approval checks fail, explain why."
             : common +
               "The user is a client. Help them pick a trip from the agency's catalog: ask about budget, dates and preferences " +
               "when they are unclear, then recommend matching packages with their id, price and season. " +
-              "You cannot book or pay yet: when they decide, tell them to open the package in the Packages screen and send a booking request. " +
-              "You can show them their own bookings and explain each status.";
+              "When they decide on a package, use propose_booking with its id and any extras they want (show the extras and their " +
+              "prices from get_package_details first if they have not chosen). The request then waits for an agent's approval. " +
+              "They can also withdraw a pending request with propose_cancel_booking; confirmed bookings must be cancelled by " +
+              "contacting the agency. You cannot take payments yet. You can show them their own bookings and explain each status.";
     }
 
     private Conversation LoadOrStart(int userId, string? conversationId)
@@ -238,7 +273,11 @@ public sealed class AssistantService
     }
 }
 
-public sealed record AssistantReply(string ConversationId, string Reply, IReadOnlyList<string> ToolsUsed);
+public sealed record AssistantReply(
+    string ConversationId, string Reply, IReadOnlyList<string> ToolsUsed, IReadOnlyList<ProposedAction> Actions);
+
+/// <summary>An action waiting for the user's confirmation, shown in the app as a card.</summary>
+public sealed record ProposedAction(string Id, string Summary, DateTimeOffset ExpiresAt);
 
 public sealed class AssistantUnavailableException(string message) : Exception(message);
 

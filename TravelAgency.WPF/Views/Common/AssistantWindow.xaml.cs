@@ -27,8 +27,13 @@ namespace TravelAgency.WPF.Views.Common
         /// Opens the assistant next to the current workspace (not modal, so the user can keep browsing),
         /// or brings the already open one to the front. The conversation survives closing the window.
         /// </summary>
-        public static void ShowSingle(bool isAgent)
+        /// <param name="isAgent">Which assistant to start (only used for a new conversation).</param>
+        /// <param name="onBookingsChanged">Runs after the user confirms a change the assistant prepared.</param>
+        public static void ShowSingle(bool isAgent, System.Action? onBookingsChanged = null)
         {
+            _viewModel ??= new AssistantViewModel(App.Services.GetRequiredService<AssistantApiClient>(), isAgent);
+            _viewModel.BookingsChanged = onBookingsChanged;
+
             var open = Application.Current.Windows.OfType<AssistantWindow>().FirstOrDefault();
             if (open != null)
             {
@@ -38,7 +43,6 @@ namespace TravelAgency.WPF.Views.Common
                 return;
             }
 
-            _viewModel ??= new AssistantViewModel(App.Services.GetRequiredService<AssistantApiClient>(), isAgent);
             var window = new AssistantWindow(_viewModel);
             window.SetOwnerSafe();
             window.Show();

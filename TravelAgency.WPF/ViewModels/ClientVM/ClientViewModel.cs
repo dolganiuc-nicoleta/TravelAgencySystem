@@ -408,7 +408,9 @@ namespace TravelAgency.WPF.ViewModels.ClientVM
         public ICommand ApplyFiltersCommand { get; }
         public ICommand ClearFiltersCommand { get; }
         public ICommand LogoutCommand { get; }
-        public ICommand OpenAssistantCommand { get; } = new RelayCommand(() => AssistantWindow.ShowSingle(isAgent: false));
+        public ICommand OpenAssistantCommand => _openAssistantCommand ??= new RelayCommand(
+            () => AssistantWindow.ShowSingle(isAgent: false, onBookingsChanged: LoadMyBookings));
+        private ICommand? _openAssistantCommand;
         public ICommand OpenAgencyMessagesCommand { get; }
 
         public ObservableCollection<string> PriceRangeOptions { get; } = new()

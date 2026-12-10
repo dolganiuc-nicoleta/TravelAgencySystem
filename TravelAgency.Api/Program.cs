@@ -16,6 +16,7 @@ using System.Threading.RateLimiting;
 using ModelContextProtocol.Protocol;
 using TravelAgency.Api.Assistant;
 using TravelAgency.Api.Auth;
+using TravelAgency.Api.Bookings;
 using TravelAgency.Api.Mcp;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -101,9 +102,13 @@ builder.Services
     .AddMcpServer(options => options.ServerInfo = new Implementation { Name = "travel-agency", Version = "1.0.0" })
     .WithHttpTransport(options => options.Stateless = true)
     .AddAuthorizationFilters()
-    .WithTools<TravelAgencyTools>();
+    .WithTools<TravelAgencyTools>()
+    .WithTools<BookingActionTools>();
 
 builder.Services.AddSingleton<AssistantService>();
+builder.Services.AddSingleton<BookingActions>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<PendingActions>();
 
 var app = builder.Build();
 
@@ -157,6 +162,25 @@ assistantApi.MapPost("/chat", async (AssistantChatRequest body, HttpContext http
 assistantApi.MapDelete("/conversations/{id}", (string id, HttpContext http, AssistantService assistant) =>
 {
     assistant.EndConversation(http.User, id);
+    return Results.NoContent();
+});
+
+// Actions the assistant prepared run only when the signed-in user confirms them here.
+assistantApi.MapPost("/actions/{id}/confirm", async (string id, HttpContext http, PendingActions pending, BookingActions bookings, CancellationToken ct) =>
+{
+    var action = pending.Take(http.User, id);
+    if (action == null)
+        return Results.NotFound(new { error = "This action has expired or was already handled. Ask the assistant again." });
+
+    var result = await bookings.ExecuteAsync(action, ct);
+    return result.Success
+        ? Results.Ok(new { message = result.Message, bookingId = result.BookingId, summary = action.Summary })
+        : Results.Conflict(new { error = result.Message });
+});
+
+assistantApi.MapDelete("/actions/{id}", (string id, HttpContext http, PendingActions pending) =>
+{
+    pending.Take(http.User, id);
     return Results.NoContent();
 });
 

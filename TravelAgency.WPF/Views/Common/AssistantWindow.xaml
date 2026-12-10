@@ -105,6 +105,45 @@
                                                    Foreground="#64748B"
                                                    TextWrapping="Wrap"
                                                    Margin="0,6,0,0"/>
+
+                                        <!-- Changes the assistant prepared: nothing happens until the user confirms. -->
+                                        <ItemsControl ItemsSource="{Binding Actions}"
+                                                      Visibility="{Binding HasActions, Converter={StaticResource BoolToVis}}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="White" BorderBrush="#F59E0B" BorderThickness="1"
+                                                            CornerRadius="10" Padding="10" Margin="0,8,0,0">
+                                                        <StackPanel>
+                                                            <TextBlock Text="Needs your confirmation" FontSize="11" FontWeight="SemiBold"
+                                                                       Foreground="#B45309"/>
+                                                            <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold"
+                                                                       Foreground="#0F172A" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                                            <TextBlock Text="{Binding Status}" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="#64748B"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Succeeded}" Value="True">
+                                                                                <Setter Property="Foreground" Value="#15803D"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"
+                                                                        Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
+                                                                <Button Content="Confirm" Command="{Binding ConfirmCommand}"
+                                                                        Padding="14,5" Background="#1F5E6B" Foreground="White"
+                                                                        BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+                                                                <Button Content="Cancel" Command="{Binding DismissCommand}"
+                                                                        Padding="14,5" Margin="8,0,0,0" Background="White"
+                                                                        BorderBrush="#CBD5E1" Foreground="#334155" Cursor="Hand"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
