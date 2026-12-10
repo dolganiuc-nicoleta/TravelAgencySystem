@@ -19,7 +19,7 @@ The project was also built as a practical showcase of **classic GoF design patte
 **Agent**
 - Dashboard with bookings, clients and activity overview
 - Create packages through a multi-step wizard or a quick-create form, with live destination lookup (GeoDB), hotel search (SerpApi) and destination imagery (Wikipedia/Wikimedia)
-- Approve or reject booking requests; generate PDF reports (QuestPDF)
+- Approve or reject booking requests, see who has paid, and cancel a paid booking with a full Stripe refund; generate PDF reports (QuestPDF)
 - Ask the AI assistant which requests are waiting, which packages are almost sold out, or for an agency overview, and approve or reject requests through it after confirming
 
 **Admin**
@@ -87,6 +87,7 @@ The assistant can also **prepare** booking changes, but it can never make one on
 | `propose_approve_booking` | Agent | approving a pending request, after the approval chain (client, package, status, seats, price) |
 | `propose_reject_booking` | Agent | rejecting a pending request |
 | `propose_payment` | Client | paying for a confirmed booking (see [Payments](#payments-stripe)) |
+| `propose_refund_booking` | Agent | cancelling a paid booking with a full refund |
 
 1. The tool checks the change against the same rules as the desktop app and changes nothing. It stores the proposal for 5 minutes, tied to the user and their role, and returns a confirmation id.
 2. The assistant window shows a card with the server's own summary (for example *Book "Santorini Sunset" with Insurance for 660.00 EUR*) and **Confirm** / **Cancel** buttons.
@@ -123,6 +124,8 @@ My Bookings ── Pay now ──► POST /api/payments/bookings/{id}/checkout �
 - **A booking is marked paid only when Stripe says so** for that booking and that exact amount in EUR: when the browser returns to `/payments/success`, when the app checks after the payment, or from an optional signed webhook (`/api/payments/stripe-webhook`). A success URL with a made-up session id changes nothing.
 - **One open checkout per booking:** opening a new one closes the previous one, and a paid booking cannot be paid again.
 - The assistant can prepare a payment too (`propose_payment`); confirming it opens the same Stripe page.
+- **Refunds:** an agent cancels a paid booking with **Cancel & refund** (or `propose_refund_booking` in the assistant). The API refunds the full amount through Stripe first, with an idempotency key so a retry cannot refund twice, then cancels the booking and frees the seat; if Stripe refuses, nothing changes. The desktop app cannot cancel a paid booking any other way: `BookingService` checks the stored payment status first.
+- Agents see **Paid / Awaiting payment / Refunded** on every booking, and the assistant's overview reports the totals.
 
 To try it, use a Stripe account in test mode (sandbox) and the test card `4242 4242 4242 4242` with any future expiry date and any CVC.
 
