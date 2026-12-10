@@ -11,7 +11,7 @@ The project was also built as a practical showcase of **classic GoF design patte
 **Client**
 - Browse and filter travel packages, with destination photos and hotel details
 - Customize a trip with optional extras and submit booking requests
-- Track bookings, receive status notifications, keep a favorites list
+- Track bookings with live status notifications, keep a favorites list
 - Pay for confirmed bookings by card through Stripe Checkout
 - Message the agency; manage profile and contact details
 - Ask the AI assistant for trip ideas ("a beach holiday in July under 800 EUR") or the status of their bookings, and book or cancel a pending request through it after confirming
@@ -44,7 +44,8 @@ TravelAgency.Core    Domain models, design patterns, services, validators (Fluen
        │
 TravelAgency.Api     Minimal API: password reset flow, destination images & hotel search
                      (with disk cache), SSRF-safe image proxy for the WPF client,
-                     JWT sign-in, MCP server, the AI assistant endpoint and Stripe payments
+                     JWT sign-in, MCP server, the AI assistant endpoint, Stripe payments
+                     and a SignalR hub for live booking updates
 
 TravelAgency.Tests   xUnit tests for the domain logic and security-sensitive code, plus
                      in-memory integration tests of the API, its auth and the MCP server
@@ -125,6 +126,16 @@ My Bookings ── Pay now ──► POST /api/payments/bookings/{id}/checkout �
 
 To try it, use a Stripe account in test mode (sandbox) and the test card `4242 4242 4242 4242` with any future expiry date and any CVC.
 
+## Live booking updates
+
+Booking changes show up immediately for the people concerned, whoever made them and from wherever: an agent approving on another computer, a change confirmed in the AI assistant, a payment going through.
+
+- The API hosts a **SignalR hub** (`/hubs/bookings`). A signed-in client only receives their own bookings; agents receive all of them. Nobody can subscribe to anything else.
+- What is sent is always **read back from the database** after the change, not taken from whoever made it.
+- In the desktop app, incoming changes are turned into the same `BookingStatusChangedEvent` the **Observer** already uses, so the existing screens and notifications update without knowing where the change came from.
+- Changes the desktop app writes to the database itself are reported to the API (`POST /api/bookings/{id}/announce`); a client can only announce their own bookings.
+- Without the API running, the app works as before; screens just update when they reload.
+
 ## Design patterns
 
 | Category | Pattern | Where |
@@ -145,7 +156,7 @@ To try it, use a Stripe account in test mode (sandbox) and the test card `4242 4
 | | Iterator | `Patterns/Iterator`: filtered booking collections |
 | | Mediator | `WPF/Messaging`: decoupled window navigation |
 | | Memento | `Patterns/Memento`: admin analytics snapshots |
-| | Observer | `Patterns/Observer`: booking status notifications |
+| | Observer | `Patterns/Observer`: booking status notifications, fed live from the API by `LiveBookingUpdates` |
 | | State | `Patterns/State`: booking lifecycle (pending → confirmed / rejected / cancelled) |
 | | Strategy | `Patterns/Strategy`: pricing (standard / discount / full with VAT) |
 | | Visitor | `Visitors/ExtraServices`: extra-service summaries |
@@ -195,7 +206,7 @@ In Debug builds the WPF app starts the API automatically on `http://localhost:52
 ```bash
 dotnet test TravelAgency.Tests
 ```
-The API integration tests host the real API in memory on a throwaway SQLite database, drive the MCP server with a real MCP client for each role, and use a fake payment gateway in place of Stripe. They need no database, network or API key.
+The API integration tests host the real API in memory on a throwaway SQLite database, drive the MCP server and the live-update hub with real MCP and SignalR clients for each role, and use a fake payment gateway in place of Stripe. They need no database, network or API key.
 
 ## Tech stack
-C# 12 · .NET 8 · WPF · MVVM · Microsoft.Extensions.DependencyInjection · EF Core 8 · PostgreSQL (Npgsql) · ASP.NET Core Minimal API · JWT · Claude API (Anthropic C# SDK) · Model Context Protocol (C# SDK) · Stripe Checkout (Stripe.net) · FluentValidation · QuestPDF · Twilio · xUnit · GitHub Actions
+C# 12 · .NET 8 · WPF · MVVM · Microsoft.Extensions.DependencyInjection · EF Core 8 · PostgreSQL (Npgsql) · ASP.NET Core Minimal API · SignalR · JWT · Claude API (Anthropic C# SDK) · Model Context Protocol (C# SDK) · Stripe Checkout (Stripe.net) · FluentValidation · QuestPDF · Twilio · xUnit · GitHub Actions
