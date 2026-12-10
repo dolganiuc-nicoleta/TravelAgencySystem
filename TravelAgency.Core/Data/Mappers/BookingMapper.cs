@@ -51,7 +51,9 @@ namespace TravelAgency.Core.Data.Mappers
                         .Select(x => x.Trim())
                         .ToList(),
                 BasePrice = entity.BasePrice,
-                TotalPrice = entity.TotalPrice
+                TotalPrice = entity.TotalPrice,
+                PaymentStatus = string.IsNullOrWhiteSpace(entity.PaymentStatus) ? "Unpaid" : entity.PaymentStatus,
+                PaidAtUtc = entity.PaidAtUtc
             };
 
             booking.RestoreStateFromStatusName(entity.StatusName);

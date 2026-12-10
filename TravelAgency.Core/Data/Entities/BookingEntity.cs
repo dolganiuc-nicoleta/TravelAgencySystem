@@ -23,5 +23,10 @@ namespace TravelAgency.Core.Data.Entities
 
         public double BasePrice { get; set; }
         public double TotalPrice { get; set; }
+
+        // Payment, collected after an agent confirms the booking (see TravelAgency.Api/Payments).
+        public string PaymentStatus { get; set; } = "Unpaid";
+        public string? StripeCheckoutSessionId { get; set; }
+        public DateTime? PaidAtUtc { get; set; }
     }
 }

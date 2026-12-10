@@ -119,7 +119,7 @@ namespace TravelAgency.WPF.ViewModels
                 "list_bookings" => "listed bookings",
                 "get_agency_overview" => "read the agency overview",
                 "propose_booking" or "propose_cancel_booking" or
-                "propose_approve_booking" or "propose_reject_booking" => "checked the booking rules",
+                "propose_approve_booking" or "propose_reject_booking" or "propose_payment" => "checked the booking rules",
                 _ => t
             });
             return "Based on agency data: " + string.Join(", ", labels);

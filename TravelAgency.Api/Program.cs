@@ -18,6 +18,7 @@ using TravelAgency.Api.Assistant;
 using TravelAgency.Api.Auth;
 using TravelAgency.Api.Bookings;
 using TravelAgency.Api.Mcp;
+using TravelAgency.Api.Payments;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -109,6 +110,8 @@ builder.Services.AddSingleton<AssistantService>();
 builder.Services.AddSingleton<BookingActions>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<PendingActions>();
+builder.Services.AddSingleton<IPaymentGateway, StripePaymentGateway>();
+builder.Services.AddSingleton<BookingPayments>();
 
 var app = builder.Build();
 
@@ -166,11 +169,36 @@ assistantApi.MapDelete("/conversations/{id}", (string id, HttpContext http, Assi
 });
 
 // Actions the assistant prepared run only when the signed-in user confirms them here.
-assistantApi.MapPost("/actions/{id}/confirm", async (string id, HttpContext http, PendingActions pending, BookingActions bookings, CancellationToken ct) =>
+assistantApi.MapPost("/actions/{id}/confirm", async (
+    string id, HttpContext http, PendingActions pending, BookingActions bookings, BookingPayments payments, CancellationToken ct) =>
 {
     var action = pending.Take(http.User, id);
     if (action == null)
         return Results.NotFound(new { error = "This action has expired or was already handled. Ask the assistant again." });
+
+    // Paying opens Stripe's page; the app sends the client there and the payment itself happens on Stripe.
+    if (action is { Kind: PendingActionKind.PayBooking, Role: "Client" })
+    {
+        try
+        {
+            var payment = await payments.StartCheckoutAsync(action.Username, action.TargetId, dryRun: false, ct);
+            return payment.Success
+                ? Results.Ok(new
+                {
+                    message = "The secure payment page is opening in your browser.",
+                    bookingId = action.TargetId,
+                    summary = action.Summary,
+                    checkoutUrl = payment.CheckoutUrl
+                })
+                : Results.Conflict(new { error = payment.Message });
+        }
+        catch (Stripe.StripeException ex)
+        {
+            app.Logger.LogError(ex, "Stripe checkout failed for booking {Booking}", action.TargetId);
+            return Results.Json(new { error = "The payment service is unavailable right now. Please try again." },
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+    }
 
     var result = await bookings.ExecuteAsync(action, ct);
     return result.Success
@@ -183,6 +211,8 @@ assistantApi.MapDelete("/actions/{id}", (string id, HttpContext http, PendingAct
     pending.Take(http.User, id);
     return Results.NoContent();
 });
+
+app.MapPaymentEndpoints();
 
 app.MapPost("/api/password-reset/request", RequestPasswordResetAsync);
 app.MapPost("/api/password-reset/confirm", ConfirmPasswordResetAsync);

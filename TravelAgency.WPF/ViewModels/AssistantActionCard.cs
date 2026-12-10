@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using TravelAgency.WPF.Commands;
@@ -63,8 +64,24 @@ namespace TravelAgency.WPF.ViewModels
             SetWorking(false);
             Succeeded = outcome.Success;
             Status = outcome.Success ? "Done: " + outcome.Message : "Not done: " + outcome.Message;
-            if (outcome.Success)
-                _onDone();
+            if (!outcome.Success)
+                return;
+
+            // A payment continues on Stripe's page; only an https address is ever opened.
+            if (outcome.CheckoutUrl != null)
+            {
+                if (Uri.TryCreate(outcome.CheckoutUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+                {
+                    Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+                    Status = "Payment page opened in your browser. Once you pay there, the booking shows as Paid in My Bookings.";
+                }
+                else
+                {
+                    Succeeded = false;
+                    Status = "The payment page address looks wrong, so it was not opened.";
+                }
+            }
+            _onDone();
         }
 
         private async Task DismissAsync()

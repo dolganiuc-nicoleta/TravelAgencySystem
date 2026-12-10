@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol.Server;
 using TravelAgency.Api.Auth;
 using TravelAgency.Api.Bookings;
+using TravelAgency.Api.Payments;
 
 namespace TravelAgency.Api.Mcp;
 
@@ -17,6 +18,7 @@ namespace TravelAgency.Api.Mcp;
 [Authorize(Roles = ApiAuth.AssistantRoles)]
 public sealed class BookingActionTools(
     BookingActions bookings,
+    BookingPayments payments,
     PendingActions pending,
     IHttpContextAccessor httpContextAccessor)
 {
@@ -52,6 +54,21 @@ public sealed class BookingActionTools(
     {
         var check = await bookings.CancelAsync(User.GetUsername(), bookingId, dryRun: true, ct);
         return Propose(check, PendingActionKind.CancelBooking, bookingId);
+    }
+
+
+    [McpServerTool(Name = "propose_payment", Destructive = false)]
+    [Description("Client only. Prepares paying for one of the client's own bookings, which must be Confirmed and not yet paid. " +
+                 "The amount is the booking's total. Does not charge anything: when the client confirms in the app, " +
+                 "Stripe's secure payment page opens in their browser and they pay there.")]
+    [Authorize(Roles = "Client")]
+    public async Task<string> ProposePaymentAsync(
+        [Description("The booking id, as returned by get_my_bookings.")] int bookingId,
+        CancellationToken ct = default)
+    {
+        var check = await payments.StartCheckoutAsync(User.GetUsername(), bookingId, dryRun: true, ct);
+        return Propose(new BookingActionResult(check.Success, check.Message, bookingId, check.Summary),
+            PendingActionKind.PayBooking, bookingId);
     }
 
     [McpServerTool(Name = "propose_approve_booking", Destructive = false)]

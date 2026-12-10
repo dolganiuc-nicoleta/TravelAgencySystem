@@ -39,6 +39,8 @@ namespace TravelAgency.Core.Data
                 e.Property(x => x.ClientUsername).IsRequired();
                 e.Property(x => x.StatusName).IsRequired();
                 e.Property(x => x.SelectedExtras).IsRequired();
+                e.Property(x => x.PaymentStatus).IsRequired().HasMaxLength(16).HasDefaultValue("Unpaid");
+                e.Property(x => x.StripeCheckoutSessionId).HasMaxLength(255);
             });
 
             modelBuilder.Entity<UserEntity>(e =>

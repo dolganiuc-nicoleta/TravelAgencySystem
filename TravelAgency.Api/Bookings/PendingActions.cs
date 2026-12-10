@@ -5,7 +5,7 @@ using TravelAgency.Api.Auth;
 
 namespace TravelAgency.Api.Bookings;
 
-public enum PendingActionKind { SubmitBooking, CancelBooking, ApproveBooking, RejectBooking }
+public enum PendingActionKind { SubmitBooking, CancelBooking, ApproveBooking, RejectBooking, PayBooking }
 
 /// <summary>
 /// An action the assistant prepared but nobody has carried out yet. It belongs to one user, holds the
