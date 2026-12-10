@@ -95,6 +95,19 @@ public sealed class BookingActionTools(
         return Propose(check, PendingActionKind.RejectBooking, bookingId);
     }
 
+    [McpServerTool(Name = "propose_refund_booking", Destructive = false)]
+    [Description("Agent only. Prepares cancelling a paid, confirmed booking and refunding the full amount to the client's " +
+                 "card through Stripe; the seat becomes free again. Does not refund: the agent must confirm in the app.")]
+    [Authorize(Roles = "Agent")]
+    public async Task<string> ProposeRefundAsync(
+        [Description("The booking id, as returned by list_bookings.")] int bookingId,
+        CancellationToken ct = default)
+    {
+        var check = await payments.RefundAndCancelAsync(bookingId, dryRun: true, ct);
+        return Propose(new BookingActionResult(check.Success, check.Message, bookingId, check.Summary),
+            PendingActionKind.RefundBooking, bookingId);
+    }
+
     private string Propose(BookingActionResult check, PendingActionKind kind, int targetId, string[]? extras = null)
     {
         if (!check.Success)

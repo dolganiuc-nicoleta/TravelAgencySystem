@@ -229,7 +229,9 @@ public sealed class AssistantService
             ? common +
               "The user is a travel agent. Help them find bookings and packages quickly and spot what needs attention " +
               "(pending requests, nearly sold-out packages, drafts). When the agent asks to approve or reject a pending request, " +
-              "use propose_approve_booking or propose_reject_booking with its booking id; if the approval checks fail, explain why."
+              "use propose_approve_booking or propose_reject_booking with its booking id; if the approval checks fail, explain why. " +
+              "Clients pay after approval; list_bookings and the overview show who has paid. To cancel a paid booking, use " +
+              "propose_refund_booking: confirming it refunds the full amount to the client's card and frees the seat."
             : common +
               "The user is a client. Help them pick a trip from the agency's catalog: ask about budget, dates and preferences " +
               "when they are unclear, then recommend matching packages with their id, price and season. " +

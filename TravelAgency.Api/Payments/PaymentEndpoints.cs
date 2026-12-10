@@ -46,6 +46,12 @@ public static class PaymentEndpoints
             }
         });
 
+        // Agents cancel a paid booking with a full refund (the desktop app's "Cancel & refund").
+        app.MapPost("/api/payments/bookings/{id:int}/refund", async (int id, BookingPayments pay, CancellationToken ct) =>
+            await RefundAsync(app, pay, id, ct))
+            .RequireAuthorization(p => p.RequireRole("Agent"))
+            .RequireRateLimiting("assistant");
+
         // Stripe sends the browser here after payment. The session id alone proves nothing:
         // the payment is checked with Stripe before anything is recorded.
         app.MapGet("/payments/success", async (string? session_id, BookingPayments pay, CancellationToken ct) =>
@@ -96,6 +102,24 @@ public static class PaymentEndpoints
             }
             return Results.Ok();
         });
+    }
+
+    /// <summary>Shared by the refund endpoint and the assistant's confirmed refund.</summary>
+    public static async Task<IResult> RefundAsync(WebApplication app, BookingPayments pay, int bookingId, CancellationToken ct)
+    {
+        try
+        {
+            var result = await pay.RefundAndCancelAsync(bookingId, dryRun: false, ct);
+            return result.Success
+                ? Results.Ok(new { message = result.Message, bookingId, summary = result.Summary })
+                : Results.Conflict(new { error = result.Message });
+        }
+        catch (StripeException ex)
+        {
+            app.Logger.LogError(ex, "Stripe refund failed for booking {Booking}", bookingId);
+            return Results.Json(new { error = "Stripe did not accept the refund, so the booking was not cancelled. Please try again." },
+                statusCode: StatusCodes.Status502BadGateway);
+        }
     }
 
     private static IResult Page((string Title, string Message) text)

@@ -111,12 +111,13 @@ public sealed class TravelAgencyTools(
 
     [McpServerTool(Name = "list_bookings", ReadOnly = true)]
     [Description("Agent only. Lists booking requests across all clients, newest first, optionally filtered by " +
-                 "status (Pending, Confirmed, Rejected, Cancelled), client username or package id.")]
+                 "status (Pending, Confirmed, Rejected, Cancelled), client username, package id or payment status.")]
     [Authorize(Roles = "Agent")]
     public async Task<string> ListBookingsAsync(
         [Description("Booking status: Pending, Confirmed, Rejected or Cancelled.")] string? status = null,
         [Description("Exact client username.")] string? clientUsername = null,
         [Description("Only bookings for this package id.")] int? packageId = null,
+        [Description("Payment status: Unpaid, Paid or Refunded.")] string? payment = null,
         [Description("Maximum number of results, 1-50.")] int limit = 25,
         CancellationToken ct = default)
     {
@@ -129,6 +130,11 @@ public sealed class TravelAgencyTools(
         }
         if (!string.IsNullOrWhiteSpace(clientUsername)) q = q.Where(b => b.ClientUsername == clientUsername.Trim());
         if (packageId is > 0) q = q.Where(b => b.TripPackageId == packageId.Value);
+        if (!string.IsNullOrWhiteSpace(payment))
+        {
+            var p = payment.Trim().ToLower();
+            q = q.Where(b => b.PaymentStatus.ToLower() == p);
+        }
 
         var bookings = await q.OrderByDescending(b => b.BookingDate).Take(Math.Clamp(limit, 1, 50)).ToListAsync(ct);
         return Serialize(new
@@ -139,7 +145,7 @@ public sealed class TravelAgencyTools(
     }
 
     [McpServerTool(Name = "get_agency_overview", ReadOnly = true)]
-    [Description("Agent only. Snapshot of the agency: bookings per status, confirmed revenue, " +
+    [Description("Agent only. Snapshot of the agency: bookings per status, confirmed revenue, payments (paid, awaiting payment, refunded), " +
                  "and packages that are almost sold out or still drafts.")]
     [Authorize(Roles = "Agent")]
     public async Task<string> GetAgencyOverviewAsync(CancellationToken ct = default)
@@ -152,6 +158,16 @@ public sealed class TravelAgencyTools(
         var packages = await db.TripPackages.AsNoTracking().ToListAsync(ct);
         var pending = await PendingCountsAsync(db, ct);
         var drafts = packages.Where(IsDraft).Select(p => new { p.Id, p.Name }).ToList();
+        var byPayment = await db.Bookings.AsNoTracking()
+            .Where(b => b.StatusName == "Confirmed" || b.PaymentStatus != "Unpaid")
+            .GroupBy(b => new { b.StatusName, b.PaymentStatus })
+            .Select(g => new { g.Key.StatusName, g.Key.PaymentStatus, count = g.Count(), totalEur = g.Sum(b => b.TotalPrice) })
+            .ToListAsync(ct);
+        object PaymentGroup(Func<string, string, bool> match) => new
+        {
+            count = byPayment.Where(x => match(x.StatusName, x.PaymentStatus)).Sum(x => x.count),
+            totalEur = Math.Round(byPayment.Where(x => match(x.StatusName, x.PaymentStatus)).Sum(x => x.totalEur), 2)
+        };
 
         // Grouped and counted here so the model reports exact numbers instead of counting long lists itself.
         var lowSeatGroups = packages
@@ -170,6 +186,12 @@ public sealed class TravelAgencyTools(
         {
             bookingsByStatus = byStatus.Select(s => new { s.status, s.count, totalEur = Math.Round(s.totalEur, 2) }),
             confirmedRevenueEur = Math.Round(byStatus.Where(s => s.status == "Confirmed").Sum(s => s.totalEur), 2),
+            payments = new
+            {
+                paid = PaymentGroup((_, pay) => pay == "Paid"),
+                awaitingPayment = PaymentGroup((status, pay) => status == "Confirmed" && pay == "Unpaid"),
+                refunded = PaymentGroup((_, pay) => pay == "Refunded")
+            },
             packageCount = packages.Count,
             almostSoldOut = new { count = lowSeatGroups.Sum(g => g.count), bySeatsLeft = lowSeatGroups },
             drafts = new { count = drafts.Count, packages = drafts }

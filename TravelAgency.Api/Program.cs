@@ -203,6 +203,9 @@ assistantApi.MapPost("/actions/{id}/confirm", async (
         }
     }
 
+    if (action is { Kind: PendingActionKind.RefundBooking, Role: "Agent" })
+        return await PaymentEndpoints.RefundAsync(app, payments, action.TargetId, ct);
+
     var result = await bookings.ExecuteAsync(action, ct);
     return result.Success
         ? Results.Ok(new { message = result.Message, bookingId = result.BookingId, summary = action.Summary })

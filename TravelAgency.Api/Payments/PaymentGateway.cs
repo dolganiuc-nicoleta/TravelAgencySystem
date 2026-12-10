@@ -18,6 +18,9 @@ public interface IPaymentGateway
     Task<CheckoutSessionInfo> CreateCheckoutAsync(CheckoutRequest request, CancellationToken ct);
     Task<CheckoutSessionInfo> GetCheckoutAsync(string sessionId, CancellationToken ct);
     Task ExpireCheckoutAsync(string sessionId, CancellationToken ct);
+
+    /// <summary>Refunds the full payment of a paid checkout. Safe to retry: the same booking is never refunded twice.</summary>
+    Task RefundCheckoutAsync(string sessionId, int bookingId, CancellationToken ct);
 }
 
 /// <summary>
@@ -27,6 +30,7 @@ public interface IPaymentGateway
 public sealed class StripePaymentGateway : IPaymentGateway
 {
     private const string BookingIdKey = "bookingId";
+    private readonly StripeClient? _client;
     private readonly SessionService? _sessions;
 
     public StripePaymentGateway(IConfiguration config)
@@ -35,7 +39,10 @@ public sealed class StripePaymentGateway : IPaymentGateway
         if (string.IsNullOrWhiteSpace(key))
             key = Environment.GetEnvironmentVariable("STRIPE_SECRET_KEY");
         if (!string.IsNullOrWhiteSpace(key))
-            _sessions = new SessionService(new StripeClient(key));
+        {
+            _client = new StripeClient(key);
+            _sessions = new SessionService(_client);
+        }
     }
 
     public bool IsConfigured => _sessions != null;
@@ -85,6 +92,21 @@ public sealed class StripePaymentGateway : IPaymentGateway
 
     public Task ExpireCheckoutAsync(string sessionId, CancellationToken ct) =>
         Sessions.ExpireAsync(sessionId, cancellationToken: ct);
+
+    public async Task RefundCheckoutAsync(string sessionId, int bookingId, CancellationToken ct)
+    {
+        var session = await Sessions.GetAsync(sessionId, cancellationToken: ct);
+        if (string.IsNullOrEmpty(session.PaymentIntentId))
+            throw new InvalidOperationException("This checkout has no payment to refund.");
+
+        // The idempotency key makes a retried request (timeout, double click) return the first refund.
+        await new RefundService(_client).CreateAsync(new RefundCreateOptions
+        {
+            PaymentIntent = session.PaymentIntentId,
+            Reason = "requested_by_customer",
+            Metadata = new Dictionary<string, string> { [BookingIdKey] = bookingId.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+        }, new RequestOptions { IdempotencyKey = $"refund-booking-{bookingId}-{session.PaymentIntentId}" }, ct);
+    }
 
     private static CheckoutSessionInfo ToInfo(Session s) => new(
         s.Id,

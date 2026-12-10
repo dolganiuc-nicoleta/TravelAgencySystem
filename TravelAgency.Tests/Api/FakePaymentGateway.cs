@@ -32,6 +32,21 @@ public sealed class FakePaymentGateway : IPaymentGateway
         return Task.CompletedTask;
     }
 
+    public List<int> RefundedBookings { get; } = [];
+    public bool FailRefunds { get; set; }
+
+    public Task RefundCheckoutAsync(string sessionId, int bookingId, CancellationToken ct)
+    {
+        if (FailRefunds)
+            throw new Stripe.StripeException("Refund declined (test).");
+        if (!_sessions.TryGetValue(sessionId, out var s) || !s.IsPaid)
+            throw new InvalidOperationException("Nothing to refund.");
+        lock (RefundedBookings)
+            if (!RefundedBookings.Contains(bookingId))
+                RefundedBookings.Add(bookingId);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Simulates the client completing the payment, optionally with a different amount.</summary>
     public void Pay(string sessionId, long? amountCents = null) =>
         _sessions.AddOrUpdate(sessionId, _ => throw new InvalidOperationException(),

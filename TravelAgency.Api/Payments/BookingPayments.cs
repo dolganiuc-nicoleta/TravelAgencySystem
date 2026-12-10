@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using TravelAgency.Api.Notifications;
 using TravelAgency.Core.Data;
+using TravelAgency.Core.Data.Mappers;
 
 namespace TravelAgency.Api.Payments;
 
@@ -24,6 +25,7 @@ public sealed class BookingPayments(
 {
     public const string Unpaid = "Unpaid";
     public const string Paid = "Paid";
+    public const string Refunded = "Refunded";
 
     public bool IsConfigured => gateway.IsConfigured;
 
@@ -92,6 +94,61 @@ public sealed class BookingPayments(
                 return Paid;
         }
         return booking.PaymentStatus;
+    }
+
+    /// <summary>
+    /// An agent cancels a paid booking: the full amount goes back to the client's card through Stripe, then the
+    /// booking is cancelled (state machine) and its seat freed. The refund comes first, so a booking is never shown
+    /// as refunded unless Stripe accepted the refund; retrying after a failure cannot refund twice.
+    /// </summary>
+    public async Task<PaymentResult> RefundAndCancelAsync(int bookingId, bool dryRun, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var entity = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+        if (entity == null)
+            return PaymentResult.Fail($"No booking with id {bookingId}.");
+        if (entity.PaymentStatus != Paid || string.IsNullOrEmpty(entity.StripeCheckoutSessionId))
+            return PaymentResult.Fail(entity.PaymentStatus == Refunded
+                ? "This booking was already refunded."
+                : "This booking has not been paid, so there is nothing to refund.");
+
+        var booking = BookingMapper.FromEntity(entity);
+        try
+        {
+            booking.CancelBooking(); // Confirmed -> Cancelled; anything else is refused by the state machine
+        }
+        catch (InvalidOperationException ex)
+        {
+            return PaymentResult.Fail(ex.Message);
+        }
+        if (!gateway.IsConfigured)
+            return PaymentResult.Fail("Online payments are not set up on the server.");
+
+        var summary = string.Create(CultureInfo.InvariantCulture,
+            $"Cancel booking #{entity.Id} ({entity.ClientUsername}, \"{entity.TripPackageName}\") and refund {entity.TotalPrice:0.00} EUR");
+        if (dryRun)
+            return new PaymentResult(true, "Ready to refund.", Summary: summary);
+
+        await gateway.RefundCheckoutAsync(entity.StripeCheckoutSessionId, entity.Id, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var updated = await db.Bookings
+            .Where(b => b.Id == entity.Id && b.StatusName == "Confirmed" && b.PaymentStatus == Paid)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.StatusName, booking.StatusName)
+                .SetProperty(b => b.PaymentStatus, Refunded), ct);
+        if (updated == 0)
+            return PaymentResult.Fail("This booking was changed in the meantime. Please check it again.");
+
+        // A confirmed booking held a seat; give it back.
+        await db.TripPackages.Where(p => p.Id == entity.TripPackageId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.AvailableSeats, p => p.AvailableSeats + 1), ct);
+        await tx.CommitAsync(ct);
+
+        logger.LogInformation("Booking {Booking} cancelled and refunded", entity.Id);
+        if (events != null)
+            await events.PublishAsync(entity.Id, entity.StatusName, ct);
+        return new PaymentResult(true, "Booking cancelled and the payment refunded to the client's card.", Summary: summary);
     }
 
     /// <summary>Records a payment from a session id Stripe sent back (success page or webhook).</summary>
