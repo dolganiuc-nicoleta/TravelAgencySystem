@@ -12,6 +12,7 @@ The project was also built as a practical showcase of **classic GoF design patte
 - Browse and filter travel packages, with destination photos and hotel details
 - Customize a trip with optional extras and submit booking requests
 - Track bookings, receive status notifications, keep a favorites list
+- Pay for confirmed bookings by card through Stripe Checkout
 - Message the agency; manage profile and contact details
 - Ask the AI assistant for trip ideas ("a beach holiday in July under 800 EUR") or the status of their bookings, and book or cancel a pending request through it after confirming
 
@@ -43,7 +44,7 @@ TravelAgency.Core    Domain models, design patterns, services, validators (Fluen
        │
 TravelAgency.Api     Minimal API: password reset flow, destination images & hotel search
                      (with disk cache), SSRF-safe image proxy for the WPF client,
-                     JWT sign-in, MCP server and the AI assistant endpoint
+                     JWT sign-in, MCP server, the AI assistant endpoint and Stripe payments
 
 TravelAgency.Tests   xUnit tests for the domain logic and security-sensitive code, plus
                      in-memory integration tests of the API, its auth and the MCP server
@@ -84,6 +85,7 @@ The assistant can also **prepare** booking changes, but it can never make one on
 | `propose_cancel_booking` | Client | withdrawing one of their own **pending** requests |
 | `propose_approve_booking` | Agent | approving a pending request, after the approval chain (client, package, status, seats, price) |
 | `propose_reject_booking` | Agent | rejecting a pending request |
+| `propose_payment` | Client | paying for a confirmed booking (see [Payments](#payments-stripe)) |
 
 1. The tool checks the change against the same rules as the desktop app and changes nothing. It stores the proposal for 5 minutes, tied to the user and their role, and returns a confirmation id.
 2. The assistant window shows a card with the server's own summary (for example *Book "Santorini Sunset" with Insurance for 660.00 EUR*) and **Confirm** / **Cancel** buttons.
@@ -104,6 +106,24 @@ curl -s -X POST http://localhost:5280/api/auth/token \
 claude mcp add --transport http travel-agency http://localhost:5280/mcp \
      --header "Authorization: Bearer <token>"
 ```
+
+## Payments (Stripe)
+
+Clients pay for a trip **after an agent confirms it**, the usual flow when seats are confirmed by hand: nothing has to be refunded when a request is rejected.
+
+```
+My Bookings ── Pay now ──► POST /api/payments/bookings/{id}/checkout ──► Stripe Checkout (browser)
+                                                                              │ pays by card
+     ◄── booking shows "Paid" ◄── API asks Stripe: paid? right booking? right amount? ◄──┘
+```
+
+- **Card details never reach the app.** The client pays on Stripe's hosted Checkout page; the secret key stays on the API.
+- **The amount comes from the database** (the booking's total), never from the client.
+- **A booking is marked paid only when Stripe says so** for that booking and that exact amount in EUR: when the browser returns to `/payments/success`, when the app checks after the payment, or from an optional signed webhook (`/api/payments/stripe-webhook`). A success URL with a made-up session id changes nothing.
+- **One open checkout per booking:** opening a new one closes the previous one, and a paid booking cannot be paid again.
+- The assistant can prepare a payment too (`propose_payment`); confirming it opens the same Stripe page.
+
+To try it, use a Stripe account in test mode (sandbox) and the test card `4242 4242 4242 4242` with any future expiry date and any CVC.
 
 ## Design patterns
 
@@ -150,6 +170,9 @@ Connection strings live in `TravelAgency.WPF/App.config` and `TravelAgency.Api/a
 | `SMTP_USER`, `SMTP_PASS` (optionally `SMTP_FROM`) | E-mail password reset (for Gmail, `SMTP_PASS` is an [App Password](https://myaccount.google.com/apppasswords)) | optional |
 | `Anthropic:ApiKey` (user secret) or `ANTHROPIC_API_KEY` | AI assistant; create a key in the [Claude Console](https://platform.claude.com) | for the assistant |
 | `Auth:SigningKey` (user secret) or `TRAVEL_AGENCY_JWT_KEY` | Signs API tokens (at least 32 characters). If unset, a random key is used per run, so users sign in again after an API restart | optional |
+| `Stripe:SecretKey` (user secret) or `STRIPE_SECRET_KEY` | Online payments; use a test key (`sk_test_...`) from the [Stripe dashboard](https://dashboard.stripe.com/test/apikeys) | for payments |
+| `Stripe:WebhookSecret` or `STRIPE_WEBHOOK_SECRET` | Verifies Stripe webhook calls; without it the webhook is off and payments are checked when the client returns | optional |
+| `Payments:PublicBaseUrl` | Address Stripe sends the browser back to after paying (default `http://localhost:5280`) | optional |
 
 API secrets can be stored with user secrets, for example:
 ```bash
@@ -172,7 +195,7 @@ In Debug builds the WPF app starts the API automatically on `http://localhost:52
 ```bash
 dotnet test TravelAgency.Tests
 ```
-The API integration tests host the real API in memory on a throwaway SQLite database and drive the MCP server with a real MCP client for each role. They need no database, network or API key.
+The API integration tests host the real API in memory on a throwaway SQLite database, drive the MCP server with a real MCP client for each role, and use a fake payment gateway in place of Stripe. They need no database, network or API key.
 
 ## Tech stack
-C# 12 · .NET 8 · WPF · MVVM · Microsoft.Extensions.DependencyInjection · EF Core 8 · PostgreSQL (Npgsql) · ASP.NET Core Minimal API · JWT · Claude API (Anthropic C# SDK) · Model Context Protocol (C# SDK) · FluentValidation · QuestPDF · Twilio · xUnit · GitHub Actions
+C# 12 · .NET 8 · WPF · MVVM · Microsoft.Extensions.DependencyInjection · EF Core 8 · PostgreSQL (Npgsql) · ASP.NET Core Minimal API · JWT · Claude API (Anthropic C# SDK) · Model Context Protocol (C# SDK) · Stripe Checkout (Stripe.net) · FluentValidation · QuestPDF · Twilio · xUnit · GitHub Actions
