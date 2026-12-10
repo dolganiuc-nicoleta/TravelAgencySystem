@@ -177,7 +177,7 @@ namespace TravelAgency.WPF.Services
                 if (response.IsSuccessStatusCode)
                 {
                     var body = await response.Content.ReadFromJsonAsync<ConfirmReply>(Json).ConfigureAwait(false);
-                    return new ActionOutcome(true, body?.Message ?? "Done.");
+                    return new ActionOutcome(true, body?.Message ?? "Done.", body?.CheckoutUrl);
                 }
                 return new ActionOutcome(false, response.StatusCode switch
                 {
@@ -247,7 +247,7 @@ namespace TravelAgency.WPF.Services
 
         private sealed record TokenReply(string Token, string Role);
         private sealed record ChatReply(string ConversationId, string Reply, List<string> ToolsUsed, List<ProposedAction>? Actions);
-        private sealed record ConfirmReply(string? Message);
+        private sealed record ConfirmReply(string? Message, string? CheckoutUrl);
         private sealed record CheckoutReply(string? CheckoutUrl);
         private sealed record RefreshReply(string? PaymentStatus);
         private sealed record ErrorReply(string? Error);
@@ -264,7 +264,7 @@ namespace TravelAgency.WPF.Services
     /// <summary>A change the assistant prepared; it only happens if the user confirms it.</summary>
     public sealed record ProposedAction(string Id, string Summary, DateTimeOffset ExpiresAt);
 
-    public sealed record ActionOutcome(bool Success, string Message);
+    public sealed record ActionOutcome(bool Success, string Message, string? CheckoutUrl = null);
 
     public sealed record PaymentStart(bool Success, string? CheckoutUrl, string Error);
 }

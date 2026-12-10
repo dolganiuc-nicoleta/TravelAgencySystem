@@ -201,7 +201,8 @@ public sealed class TravelAgencyTools(
         package = b.TripPackageName,
         status = b.StatusName,
         extras = SplitCsv(b.SelectedExtras),
-        totalPriceEur = Math.Round(b.TotalPrice, 2)
+        totalPriceEur = Math.Round(b.TotalPrice, 2),
+        payment = b.PaymentStatus
     };
 
     // AvailableSeats already excludes confirmed bookings; pending requests still hold a seat (see BookingAccessService).

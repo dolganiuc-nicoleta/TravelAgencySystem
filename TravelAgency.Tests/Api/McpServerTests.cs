@@ -23,7 +23,7 @@ public class McpServerTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await using var mcp = await host.McpAsync(await host.TokenAsync(ApiTestHost.ClientEmail));
         var names = (await mcp.ListToolsAsync()).Select(t => t.Name).ToHashSet();
 
-        Assert.Equal(new HashSet<string> { "search_packages", "get_package_details", "get_my_bookings", "propose_booking", "propose_cancel_booking" }, names);
+        Assert.Equal(new HashSet<string> { "search_packages", "get_package_details", "get_my_bookings", "propose_booking", "propose_cancel_booking", "propose_payment" }, names);
     }
 
     [Fact]

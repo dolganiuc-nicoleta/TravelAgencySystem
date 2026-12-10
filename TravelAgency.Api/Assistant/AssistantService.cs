@@ -236,7 +236,9 @@ public sealed class AssistantService
               "When they decide on a package, use propose_booking with its id and any extras they want (show the extras and their " +
               "prices from get_package_details first if they have not chosen). The request then waits for an agent's approval. " +
               "They can also withdraw a pending request with propose_cancel_booking; confirmed bookings must be cancelled by " +
-              "contacting the agency. You cannot take payments yet. You can show them their own bookings and explain each status.";
+              "contacting the agency. Once an agent has confirmed a booking, the client can pay for it: use propose_payment " +
+              "with its booking id; after they confirm, Stripe's secure page opens in their browser and they pay there by card. " +
+              "Never ask for card details in the chat. You can show them their own bookings and explain each status and payment status.";
     }
 
     private Conversation LoadOrStart(int userId, string? conversationId)

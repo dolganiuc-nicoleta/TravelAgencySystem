@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Microsoft.EntityFrameworkCore;
 using TravelAgency.Core.Data.Entities;
 
@@ -133,6 +136,40 @@ public class PaymentTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         Assert.Equal("Paid", body!.PaymentStatus);
         Assert.Equal("Paid", (await BookingAsync(bookingId)).PaymentStatus);
+    }
+
+    [Fact]
+    public async Task The_assistant_can_prepare_a_payment_which_opens_checkout_only_when_confirmed()
+    {
+        var bookingId = await AddBookingAsync("client", "Confirmed");
+        var token = await host.TokenAsync(ApiTestHost.ClientEmail);
+
+        await using var mcp = await host.McpAsync(token);
+        var result = await mcp.CallToolAsync("propose_payment", new Dictionary<string, object?> { ["bookingId"] = bookingId });
+        using var proposal = JsonDocument.Parse(string.Join("", result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+        var confirmationId = proposal.RootElement.GetProperty("confirmationId").GetString();
+        Assert.Null((await BookingAsync(bookingId)).StripeCheckoutSessionId); // proposing opens nothing
+
+        using var http = host.CreateClient(token);
+        var response = await http.PostAsync($"/api/assistant/actions/{confirmationId}/confirm", null);
+        var body = await response.Content.ReadFromJsonAsync<CheckoutBody>();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("https://checkout.test/", body!.CheckoutUrl);
+        Assert.Equal("Unpaid", (await BookingAsync(bookingId)).PaymentStatus);
+    }
+
+    [Fact]
+    public async Task The_assistant_cannot_prepare_a_payment_for_a_pending_booking()
+    {
+        var bookingId = await AddBookingAsync("client", "Pending");
+
+        await using var mcp = await host.McpAsync(await host.TokenAsync(ApiTestHost.ClientEmail));
+        var result = await mcp.CallToolAsync("propose_payment", new Dictionary<string, object?> { ["bookingId"] = bookingId });
+        var text = string.Join("", result.Content.OfType<TextContentBlock>().Select(t => t.Text));
+
+        Assert.Contains("waiting for an agent", text);
+        Assert.DoesNotContain("confirmationId", text);
     }
 
     [Fact]
