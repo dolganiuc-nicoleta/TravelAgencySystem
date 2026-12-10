@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using TravelAgency.Api.Notifications;
 using TravelAgency.Core.Data;
 
 namespace TravelAgency.Api.Payments;
@@ -18,7 +19,8 @@ public sealed class BookingPayments(
     IDbContextFactory<TravelAgencyDbContext> dbFactory,
     IPaymentGateway gateway,
     IConfiguration config,
-    ILogger<BookingPayments> logger)
+    ILogger<BookingPayments> logger,
+    IBookingEvents? events = null)
 {
     public const string Unpaid = "Unpaid";
     public const string Paid = "Paid";
@@ -121,6 +123,8 @@ public sealed class BookingPayments(
                 .SetProperty(b => b.PaidAtUtc, DateTime.UtcNow)
                 .SetProperty(b => b.StripeCheckoutSessionId, session.Id), ct);
         logger.LogInformation("Booking {Booking} paid through Stripe session {Session}", bookingId, session.Id);
+        if (events != null)
+            await events.PublishAsync(bookingId, booking.StatusName, ct);
         return true;
     }
 

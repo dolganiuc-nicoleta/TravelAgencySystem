@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using TravelAgency.Api.Notifications;
 using TravelAgency.Core.Data;
 using TravelAgency.Core.Data.Entities;
 using TravelAgency.Core.Data.Mappers;
@@ -24,9 +25,10 @@ public sealed record BookingActionResult(bool Success, string Message, int? Book
 /// seat count on confirmation), written against <see cref="IDbContextFactory{TContext}"/>.
 /// Every method can run with <c>dryRun</c> to check an action without changing anything.
 /// </summary>
-public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFactory)
+public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFactory, IBookingEvents? events = null)
 {
     private const string Pending = "Pending";
+    private IBookingEvents Events => events ?? NoBookingEvents.Instance;
 
     /// <summary>The optional extras a client can add, with their price in EUR (from the decorators).</summary>
     public static IReadOnlyList<(string Name, double PriceEur)> Extras { get; } =
@@ -85,6 +87,7 @@ public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFa
         var entity = BookingMapper.ToEntity(booking);
         db.Bookings.Add(entity);
         await db.SaveChangesAsync(ct);
+        await Events.PublishAsync(entity.Id, "", ct);
         return new BookingActionResult(true, "Booking request submitted. An agent will review it.", entity.Id, summary);
     }
 
@@ -161,7 +164,7 @@ public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFa
     /// the booking is still pending (and, when a seat is taken, one is still free), so two confirmations of
     /// the same request, or a race with the desktop app, cannot apply twice.
     /// </summary>
-    private static async Task<BookingActionResult> TransitionAsync(
+    private async Task<BookingActionResult> TransitionAsync(
         TravelAgencyDbContext db, BookingEntity entity, Action<Booking> transition, string done, string summary,
         int seatDelta, bool dryRun, CancellationToken ct)
     {
@@ -197,6 +200,7 @@ public sealed class BookingActions(IDbContextFactory<TravelAgencyDbContext> dbFa
             return BookingActionResult.Fail("This booking was changed in the meantime. Please check it again.");
 
         await tx.CommitAsync(ct);
+        await Events.PublishAsync(entity.Id, entity.StatusName, ct);
         return new BookingActionResult(true, done, entity.Id, summary);
     }
 

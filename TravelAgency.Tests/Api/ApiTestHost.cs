@@ -1,9 +1,10 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -32,21 +33,23 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
     public static readonly string Password = "pw-" + Guid.NewGuid().ToString("N");
     private static readonly string SigningKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
 
-    private readonly SqliteConnection _db = new("DataSource=:memory:");
+    // A throwaway file, not an in-memory database: each context gets its own connection, so the API, SignalR and
+    // the tests can use it from several threads at once, as they would a real database.
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"travel-agency-tests-{Guid.NewGuid():N}.db");
+    private string ConnectionString => $"Data Source={_dbPath};Pooling=False";
 
     /// <summary>Stands in for Stripe; tests decide when a checkout is paid.</summary>
     public FakePaymentGateway Payments { get; } = new();
 
     public ApiTestHost()
     {
-        _db.Open();
         using var ctx = CreateDbContext();
         ctx.Database.EnsureCreated();
         Seed(ctx);
     }
 
     public TravelAgencyDbContext CreateDbContext() =>
-        new(new DbContextOptionsBuilder<TravelAgencyDbContext>().UseSqlite(_db).Options);
+        new(new DbContextOptionsBuilder<TravelAgencyDbContext>().UseSqlite(ConnectionString).Options);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -58,7 +61,7 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
         {
             services.RemoveAll<IDbContextFactory<TravelAgencyDbContext>>();
             services.RemoveAll<DbContextOptions<TravelAgencyDbContext>>();
-            services.AddDbContextFactory<TravelAgencyDbContext>(o => o.UseSqlite(_db));
+            services.AddDbContextFactory<TravelAgencyDbContext>(o => o.UseSqlite(ConnectionString));
             services.RemoveAll<IPaymentGateway>();
             services.AddSingleton<IPaymentGateway>(Payments);
         });
@@ -96,6 +99,22 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
             http,
             ownsHttpClient: true);
         return await McpClient.CreateAsync(transport);
+    }
+
+    /// <summary>A started connection to the live booking hub as the user the token belongs to (null: no token).</summary>
+    public async Task<HubConnection> HubAsync(string? token)
+    {
+        var connection = new HubConnectionBuilder()
+            .WithUrl(new Uri(Server.BaseAddress, "/hubs/bookings"), options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => Server.CreateHandler();
+                if (token != null)
+                    options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
+        await connection.StartAsync();
+        return connection;
     }
 
     private static void Seed(TravelAgencyDbContext db)
@@ -137,7 +156,8 @@ public sealed class ApiTestHost : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing) _db.Dispose();
+        if (disposing && File.Exists(_dbPath))
+            File.Delete(_dbPath);
     }
 
     private sealed record TokenBody(string Token);
